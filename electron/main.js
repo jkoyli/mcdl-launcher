@@ -137,6 +137,10 @@ if (USER_DATA_DIR) {
 // 必须在其它模块开始打日志之前初始化，所以紧跟在 userData 选定之后。
 appLog.init(USER_DATA_DIR);
 
+// 反馈日志里最先要看的就是版本号：覆盖式更新是手工覆盖，用户是否真的更新了
+// 只能靠这一行确认（0.3.2 的日志里完全没有版本信息）。
+console.log(`[main] version=${app.getVersion()} packaged=${app.isPackaged}`);
+
 // mcdl-service 刻意不 require('electron')（纯 node 测试守着这条），
 // 所以打包态的资源路径与可写数据目录由主进程显式注入：
 //   - resolveMcdlJar() 用 resourcesPath 找 <resources>/mcdl/mcdl.jar；
@@ -4171,6 +4175,13 @@ function registerIpcHandlers() {
     const send = (message, percent) => {
       if (!win.isDestroyed()) win.webContents.send('java:install-progress', { message, percent });
     };
+    const log = (message) => console.log('[java]', message);
+
+    // 这些字段是排查「下载慢」的唯一线索：源 / 版本 / URL / 速度都写进启动器日志。
+    log(
+      `install requested: major=${major} source=${javaInstall.normalizeJavaSource(settings.javaSource)} ` +
+      `imageType=${javaInstall.DEFAULT_IMAGE_TYPE} dest=${path.join(app.getPath('userData'), 'java')}`
+    );
 
     try {
       const installed = await javaInstall.installJava({
@@ -4178,9 +4189,18 @@ function registerIpcHandlers() {
         destRoot: path.join(app.getPath('userData'), 'java'),
         // 设置 → 下载 → Java 下载源：auto / official / mirror
         source: settings.javaSource,
+        // 只装运行时：mcdl 与游戏都只需要 JRE，JDK 是 4 倍体积。
+        imageType: javaInstall.DEFAULT_IMAGE_TYPE,
         onProgress: send,
-        signal: task.signal
+        signal: task.signal,
+        log
       });
+
+      log(
+        `install finished: ${installed.reused ? 'reused' : `${installed.source} ${installed.version || ''}`} ` +
+        `${installed.downloadedBytes ? `${(installed.downloadedBytes / 1048576).toFixed(1)}MB ` : ''}` +
+        `-> ${installed.javaPath}`
+      );
 
       // 我们自己下载并解压出来的 java.exe：授权表里没有它，直接登记一次。
       // 这是「启动器自己产出的可执行文件」，等价于枚举到的本机 Java。
@@ -4191,7 +4211,10 @@ function registerIpcHandlers() {
         info,
         identity: await javaRuntime.javaAuthorization(record.real),
         reused: installed.reused,
-        url: installed.url
+        url: installed.url,
+        source: installed.source,
+        version: installed.version,
+        imageType: installed.imageType
       };
     } catch (error) {
       if (isCancelledError(error)) throw cancellationError();

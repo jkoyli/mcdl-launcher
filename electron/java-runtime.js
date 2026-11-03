@@ -44,6 +44,32 @@ const SCAN_ROOTS = [
   process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft')
 ].filter(Boolean);
 
+/**
+ * 其他启动器 / IDE 自带的 Java，目录层级比 Program Files 深，单独递归找。
+ *
+ * 用户完全可能只通过这些位置拥有 Java 17+（官方启动器的 .minecraft/runtime、
+ * HMCL 的 .hmcl/java、IDEA 的 .jdks）。不扫它们就会误报「本机没有 Java」，
+ * 然后把用户推去下载几百 MB —— 这正是反馈里「其他启动器没问题，就你们慢」的原因之一。
+ * 注意：这里只找本机已有文件，不联网、不执行任何东西。
+ */
+const LAUNCHER_JAVA_ROOTS = [
+  process.env.APPDATA && path.join(process.env.APPDATA, '.minecraft', 'runtime'),
+  process.env.APPDATA && path.join(process.env.APPDATA, '.hmcl', 'java'),
+  process.env.APPDATA && path.join(process.env.APPDATA, 'PrismLauncher', 'java'),
+  process.env.USERPROFILE && path.join(process.env.USERPROFILE, '.minecraft', 'runtime'),
+  process.env.USERPROFILE && path.join(process.env.USERPROFILE, '.hmcl', 'java'),
+  process.env.USERPROFILE && path.join(process.env.USERPROFILE, '.jdks'),
+  process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Eclipse Adoptium'),
+  process.env.LOCALAPPDATA && path.join(
+    process.env.LOCALAPPDATA,
+    'Packages',
+    'Microsoft.4297127D64EC6_8wekyb3d8bbwe',
+    'LocalCache',
+    'Local',
+    'runtime'
+  )
+].filter(Boolean);
+
 let cache = null;
 
 function execFileAsync(file, args, options = {}) {
@@ -224,6 +250,36 @@ async function scannedCandidates() {
   // Oracle 的 Java 8 安装在 <root>\jre 下，注册表来源也常见于 <root>\jre\bin。
   for (const root of SCAN_ROOTS) {
     result.push(...javaCandidatesInHome(root));
+  }
+
+  for (const root of LAUNCHER_JAVA_ROOTS) {
+    result.push(...await javaCandidatesUnder(root, 5));
+  }
+
+  return result;
+}
+
+/**
+ * 在 root 下按目录层级找 bin/java.exe（其他启动器的运行时通常嵌套 2~4 层）。
+ * 找到某个 Java home 后不再向下钻，避免把 JDK 里的样例目录扫一遍。
+ */
+async function javaCandidatesUnder(root, maxDepth = 5) {
+  const result = [];
+  const queue = [{ dir: path.resolve(root), depth: 0 }];
+
+  while (queue.length > 0) {
+    const { dir, depth } = queue.shift();
+    const direct = path.join(dir, 'bin', JAVA_EXE);
+    if (await isFile(direct)) {
+      result.push(direct);
+      continue;
+    }
+    if (depth >= maxDepth) continue;
+
+    for (const entry of await readDirSafe(dir)) {
+      if (!entry.isDirectory()) continue;
+      queue.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+    }
   }
 
   return result;
@@ -789,6 +845,8 @@ module.exports = {
   assertUsableJava,
   assertTrustedJava,
   resetJavaAuthorizations,
+  LAUNCHER_JAVA_ROOTS,
+  javaCandidatesUnder,
   JAVA_EXE,
   TOOLS_MIN_JAVA_MAJOR
 };

@@ -180,6 +180,8 @@ test('findJavaForTools：缓存里 Java 8 排在前面时不能被选中', async
   await writeFileWithDirs(j17, '');
 
   const picked = await javaRuntime.findJavaForTools({
+    resourcesPath: '',
+    devRoot: '',
     cache: [
       { path: j8, major: 8 },
       { path: j17, major: 17 }
@@ -196,6 +198,8 @@ test('findJavaForTools：多个合格版本时取主版本最高的', async (t) 
   await writeFileWithDirs(j21, '');
 
   const picked = await javaRuntime.findJavaForTools({
+    resourcesPath: '',
+    devRoot: '',
     cache: [
       { path: j17, major: 17 },
       { path: j21, major: 21 }
@@ -212,6 +216,8 @@ test('findJavaForTools：minMajor 可上调（21 时不选中 17）', async (t) 
   await writeFileWithDirs(j21, '');
 
   const picked = await javaRuntime.findJavaForTools({
+    resourcesPath: '',
+    devRoot: '',
     cache: [
       { path: j17, major: 17 },
       { path: j21, major: 21 }
@@ -229,7 +235,10 @@ test('参数化配置不会把 electron 拉进进程（纯 node 可加载）', a
   t.after(() => mcdl.configure({ isPackaged: false, resourcesPath: '', userData: '' }));
 
   assert.equal(typeof mcdl.resolveMcdlJar(), 'string');
-  assert.equal(typeof javaRuntime.bundledJava(), 'object');
+  // 开发树里可能有 electron/jre（fetch:jre 的落点）：有就是路径字符串，没有就是 null；
+  // 都不是对象。
+  const bundled = javaRuntime.bundledJava();
+  assert.ok(bundled === null || typeof bundled === 'string');
 
   const electronEntries = Object.keys(require.cache).filter((file) => {
     const normalized = file.split(path.sep).join('/');

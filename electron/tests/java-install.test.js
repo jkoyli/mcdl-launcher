@@ -41,14 +41,19 @@ function expectedArch() {
 
 // ---------------- URL 拼接 ----------------
 
-test('adoptiumUrl：按主版本与本机架构拼出 Windows JDK 下载地址', () => {
+test('adoptiumUrl：按主版本与本机架构拼出 Windows JRE 下载地址', () => {
   assert.equal(
     javaInstall.adoptiumUrl(21),
-    `https://api.adoptium.net/v3/binary/latest/21/windows/${expectedArch()}/jdk/hotspot/normal/eclipse?project=jdk`
+    `https://api.adoptium.net/v3/binary/latest/21/windows/${expectedArch()}/jre/hotspot/normal/eclipse?project=jdk`
   );
   assert.equal(
     javaInstall.adoptiumUrl(8),
-    `https://api.adoptium.net/v3/binary/latest/8/windows/${expectedArch()}/jdk/hotspot/normal/eclipse?project=jdk`
+    `https://api.adoptium.net/v3/binary/latest/8/windows/${expectedArch()}/jre/hotspot/normal/eclipse?project=jdk`
+  );
+  // 明确要 JDK 时仍然能拼出 jdk 路径（给需要 jstack 的场景留口子）
+  assert.equal(
+    javaInstall.adoptiumUrl(17, 'jdk'),
+    `https://api.adoptium.net/v3/binary/latest/17/windows/${expectedArch()}/jdk/hotspot/normal/eclipse?project=jdk`
   );
 });
 
@@ -108,9 +113,13 @@ test('findInstalled：安装根目录不存在时返回空而不是抛错', asyn
 
 // ---------------- assets 接口 ----------------
 
-test('adoptiumAssetsUrl：带 os/架构/image_type=jdk', () => {
+test('adoptiumAssetsUrl：带 os/架构/image_type=jre（默认）', () => {
   assert.equal(
     javaInstall.adoptiumAssetsUrl(17),
+    `https://api.adoptium.net/v3/assets/latest/17/hotspot?os=windows&architecture=${expectedArch()}&image_type=jre`
+  );
+  assert.equal(
+    javaInstall.adoptiumAssetsUrl(17, 'jdk'),
     `https://api.adoptium.net/v3/assets/latest/17/hotspot?os=windows&architecture=${expectedArch()}&image_type=jdk`
   );
   // 非法主版本回落 21，与 adoptiumUrl 一致
@@ -235,7 +244,7 @@ test('verifyDownload：SHA-256 不符时抛中文错误并删除文件', async (
   await assert.rejects(
     () => javaInstall.verifyDownload(blob.file, { sha256: wrong, size: blob.size }),
     (error) => {
-      assert.match(error.message, /JDK 下载校验失败/);
+      assert.match(error.message, /Java 下载校验失败/);
       assert.match(error.message, /期望 SHA-256/);
       assert.match(error.message, /实际/);
       assert.match(error.message, /网络被劫持|CDN/);
@@ -250,7 +259,7 @@ test('verifyDownload：大小不符时抛中文错误并删除文件（不白算
   await assert.rejects(
     () => javaInstall.verifyDownload(blob.file, { sha256: blob.sha256, size: blob.size + 10 }),
     (error) => {
-      assert.match(error.message, /JDK 下载校验失败/);
+      assert.match(error.message, /Java 下载校验失败/);
       assert.match(error.message, /期望大小/);
       return true;
     }
@@ -263,9 +272,9 @@ test('verifyDownload：没有 checksum 时抛错并删除文件（不允许只�
   await assert.rejects(
     () => javaInstall.verifyDownload(blob.file, { sha256: '', size: blob.size }),
     (error) => {
-      assert.match(error.message, /Adoptium 未提供该 JDK 的校验值/);
+      assert.match(error.message, /Adoptium 未提供该 Java 包的校验值/);
       assert.match(error.message, /已中止安装/);
-      assert.match(error.message, /系统里已有的 JDK/);
+      assert.match(error.message, /系统里已有的 Java/);
       return true;
     }
   );
@@ -277,7 +286,7 @@ test('verifyDownload：checksum / size 都没有时同样拒绝，并删除文�
   await assert.rejects(
     () => javaInstall.verifyDownload(blob.file, {}),
     (error) => {
-      assert.match(error.message, /未提供该 JDK 的校验值/);
+      assert.match(error.message, /未提供该 Java 包的校验值/);
       return true;
     }
   );
@@ -343,7 +352,7 @@ test('resolveDownloadSource：assets 非 200 时抛错，不再降级直链下�
   const fetchImpl = await withFakeFetch(t, async () => ({ ok: false, status: 503 }));
 
   await assert.rejects(() => javaInstall.resolveDownloadSource(17, { fetchImpl }), (error) => {
-    assert.match(error.message, /未提供该 JDK 的校验值/);
+    assert.match(error.message, /未提供该 Java 包的校验值/);
     assert.match(error.message, /已中止安装/);
     // 技术原因要保留，方便排查（503）
     assert.match(error.message, /503/);
@@ -357,7 +366,7 @@ test('resolveDownloadSource：响应结构变化（空数组）时也抛错，�
   const fetchImpl = await withFakeFetch(t, async () => ({ ok: true, status: 200, json: async () => [] }));
 
   await assert.rejects(() => javaInstall.resolveDownloadSource(8, { fetchImpl }), (error) => {
-    assert.match(error.message, /未提供该 JDK 的校验值/);
+    assert.match(error.message, /未提供该 Java 包的校验值/);
     assert.match(error.message, /binary\.package/);
     return true;
   });
@@ -379,9 +388,9 @@ test('resolveDownloadSource：assets 缺 checksum 时必须抛错，绝不下载
   });
 
   await assert.rejects(() => javaInstall.resolveDownloadSource(8, { fetchImpl }), (error) => {
-    assert.match(error.message, /未提供该 JDK 的校验值/);
+    assert.match(error.message, /未提供该 Java 包的校验值/);
     assert.match(error.message, /binary\.package\.checksum/);
-    assert.match(error.message, /系统里已有的 JDK/);
+    assert.match(error.message, /系统里已有的 Java/);
     return true;
   });
   assert.equal(downloaded, false, '缺校验值不得发起安装包下载');
@@ -389,9 +398,9 @@ test('resolveDownloadSource：assets 缺 checksum 时必须抛错，绝不下载
 
 test('missingChecksumMessage：文案可行动（说明原因 + 重试 / 用系统 JDK）', () => {
   const message = javaInstall.missingChecksumMessage('HTTP 503');
-  assert.match(message, /Adoptium 未提供该 JDK 的校验值/);
+  assert.match(message, /Adoptium 未提供该 Java 包的校验值/);
   assert.match(message, /HTTP 503/);
-  assert.match(message, /请稍后重试或改用系统里已有的 JDK/);
+  assert.match(message, /请稍后重试或改用系统里已有的 Java/);
 });
 
 test('installJava：缺 checksum 时中止安装，不下载、不解压、不落目录', async (t) => {
@@ -409,14 +418,14 @@ test('installJava：缺 checksum 时中止安装，不下载、不解压、不�
   await assert.rejects(
     () => javaInstall.installJava({ major: 21, destRoot: root, fetchImpl }),
     (error) => {
-      assert.match(error.message, /未提供该 JDK 的校验值/);
+      assert.match(error.message, /未提供该 Java 包的校验值/);
       return true;
     }
   );
 
-  // 只查过 assets，没有去取 zip；安装根目录里也没有留下任何东西。
-  assert.equal(requested.length, 1);
-  assert.match(requested[0], /\/assets\/latest\/21\//);
+  // 只查过元数据（镜像目录 + 官方 assets），没有去取任何 zip；安装根目录里也没有脏数据。
+  assert.ok(requested.length >= 1);
+  assert.ok(requested.some((url) => /\/assets\/latest\/21\//.test(url)), requested.join('\n'));
   assert.deepEqual(await fs.readdir(root), []);
 });
 
@@ -521,3 +530,214 @@ test('resolveDownloadSource：响应里带上镜像地址（官方 link 不变�
   assert.equal(source.sha256, hex);
 });
 
+
+// ---------------- 镜像选版本 / 精确版本校验 ----------------
+
+test('versionInfoFromFileName：把官方文件名拆成 major / 包类型 / 架构 / 版本', () => {
+  assert.deepEqual(
+    javaInstall.versionInfoFromFileName('OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip'),
+    {
+      major: 17,
+      imageType: 'jre',
+      arch: 'x64',
+      version: '17.0.20.1+1',
+      file: 'OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip'
+    }
+  );
+  assert.equal(
+    javaInstall.versionInfoFromFileName('OpenJDK8U-jdk_x64_windows_hotspot_8u504b01.zip').version,
+    '8u504b01'
+  );
+  assert.equal(javaInstall.versionInfoFromFileName('something.zip'), null);
+});
+
+test('compareJavaVersions：按数字段比较，17.0.21 > 17.0.20.1，8u504 > 8u502', () => {
+  assert.ok(javaInstall.compareJavaVersions('17.0.21+9', '17.0.20.1+1') > 0);
+  assert.ok(javaInstall.compareJavaVersions('8u504b01', '8u502b07') > 0);
+  assert.equal(javaInstall.compareJavaVersions('21.0.13+9', '21.0.13+9'), 0);
+});
+
+test('parseMirrorListing：只取对应 major / jre / x64 的 zip，并按版本从高到低', () => {
+  const html = [
+    '<a href="OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip">old</a>',
+    '<a href="OpenJDK17U-jdk_x64_windows_hotspot_17.0.21_9.zip">jdk</a>',
+    '<a href="OpenJDK17U-jre_x64_windows_hotspot_17.0.21_9.zip">new</a>',
+    '<a href="OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.msi">msi</a>',
+    '<a href="OpenJDK21U-jre_x64_windows_hotspot_21.0.13_9.zip">other major</a>'
+  ].join('\n');
+
+  const items = javaInstall.parseMirrorListing(html, { major: 17, imageType: 'jre', arch: 'x64' });
+  assert.deepEqual(items.map((item) => item.version), ['17.0.21+9', '17.0.20.1+1']);
+  assert.match(items[0].url, /^https:\/\/mirrors\.tuna\.tsinghua\.edu\.cn\/Adoptium\/17\/jre\/x64\/windows\//);
+});
+
+test('exactVersionAssetsUrl：+ 转义成 %2B，image_type 跟随参数', () => {
+  const url = javaInstall.exactVersionAssetsUrl('17.0.20.1+1', 'jre', 'x64');
+  assert.ok(url.includes('/v3/assets/version/17.0.20.1%2B1?'));
+  assert.ok(url.includes('image_type=jre'));
+  assert.ok(url.includes('architecture=x64'));
+});
+
+test('pickExactVersionAsset：从 binaries[] 里按 image_type 取 checksum / size', () => {
+  const payload = [{
+    version_data: { semver: '17.0.20.1+1' },
+    binaries: [
+      { image_type: 'jdk', os: 'windows', package: { link: 'https://x/jdk.zip', checksum: 'a'.repeat(64), size: 1 } },
+      { image_type: 'jre', os: 'windows', package: { link: 'https://x/jre.zip', checksum: 'b'.repeat(64), size: 2 } }
+    ]
+  }];
+  const picked = javaInstall.pickExactVersionAsset(payload, 'jre');
+  assert.equal(picked.link, 'https://x/jre.zip');
+  assert.equal(picked.size, 2);
+  assert.equal(picked.version, '17.0.20.1+1');
+});
+
+test('resolveMirrorSource：用镜像上真实存在的版本 + 官方精确校验值，而不是最新文件名', async (t) => {
+  const requested = [];
+  const html = [
+    '<a href="OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip">x</a>'
+  ].join('\n');
+  const fetchImpl = await withFakeFetch(t, async (url) => {
+    requested.push(String(url));
+    if (String(url).includes('/Adoptium/17/jre/x64/windows/')) {
+      return { ok: true, status: 200, text: async () => html };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{
+        version_data: { semver: '17.0.20.1+1.0.LTS' },
+        binaries: [{
+          image_type: 'jre',
+          os: 'windows',
+          package: {
+            link: 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20.1%2B1/' +
+              'OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip',
+            checksum: 'e'.repeat(64),
+            size: 49000000
+          }
+        }]
+      }]
+    };
+  });
+
+  const source = await javaInstall.resolveMirrorSource(17, { imageType: 'jre', fetchImpl });
+  assert.equal(source.source, 'mirror');
+  assert.equal(source.version, '17.0.20.1+1');
+  assert.match(source.url, /17\.0\.20\.1_1\.zip$/);
+  assert.equal(source.sha256, 'e'.repeat(64));
+  assert.equal(source.size, 49000000);
+  assert.ok(requested[0].includes('/Adoptium/17/jre/x64/windows/'));
+  assert.ok(requested[1].includes('/v3/assets/feature_releases/17/ga'));
+});
+
+test('resolveDownloadCandidates：auto 先镜像后官方，两个候选各自带自己的校验值', async (t) => {
+  const html = '<a href="OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip">x</a>';
+  const fetchImpl = await withFakeFetch(t, async (url) => {
+    const text = String(url);
+    if (text.includes('/Adoptium/17/jre/x64/windows/')) {
+      return { ok: true, status: 200, text: async () => html };
+    }
+    if (text.includes('/feature_releases/')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{
+          version_data: { semver: '17.0.20.1+1.0.LTS' },
+          binaries: [{
+            image_type: 'jre',
+            os: 'windows',
+            package: {
+              link: 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20.1%2B1/' +
+                'OpenJDK17U-jre_x64_windows_hotspot_17.0.20.1_1.zip',
+              checksum: '1'.repeat(64),
+              size: 49000000
+            }
+          }]
+        }]
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{
+        binary: {
+          package: {
+            link: 'https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21%2B9/' +
+              'OpenJDK17U-jre_x64_windows_hotspot_17.0.21_9.zip',
+            checksum: '2'.repeat(64),
+            size: 49100000
+          }
+        }
+      }]
+    };
+  });
+
+  const candidates = await javaInstall.resolveDownloadCandidates(17, { imageType: 'jre', fetchImpl });
+  assert.equal(candidates.length, 2);
+  assert.equal(candidates[0].source, 'mirror');
+  assert.equal(candidates[0].version, '17.0.20.1+1');
+  assert.equal(candidates[0].sha256, '1'.repeat(64));
+  assert.equal(candidates[1].source, 'official');
+  assert.equal(candidates[1].sha256, '2'.repeat(64));
+});
+
+// ---------------- 断点续传 ----------------
+
+function streamOf(buffer) {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(buffer);
+      controller.close();
+    }
+  });
+}
+
+test('downloadToFile：已有 .part 时发 Range，206 追加写入而不是从头下', async (t) => {
+  const root = await tempDir(t);
+  const file = path.join(root, 'java.part');
+  await fs.writeFile(file, 'AAAA');
+
+  let sentRange = '';
+  const fetchImpl = async (_url, options) => {
+    sentRange = options.headers && options.headers.Range;
+    return {
+      ok: true,
+      status: 206,
+      headers: { get: (name) => (name.toLowerCase() === 'content-length' ? '6' : null) },
+      body: streamOf(Buffer.from('BBBBBB'))
+    };
+  };
+
+  const result = await javaInstall.downloadToFile('https://mirror.example/java.zip', file, {
+    fetchImpl,
+    expectedSize: 10,
+    canFallback: false
+  });
+
+  assert.equal(sentRange, 'bytes=4-');
+  assert.equal(result.bytes, 10);
+  assert.equal(await fs.readFile(file, 'utf8'), 'AAAABBBBBB');
+});
+
+test('downloadToFile：服务器忽略 Range 返回 200 时从头写，不会拼出脏数据', async (t) => {
+  const root = await tempDir(t);
+  const file = path.join(root, 'java.part');
+  await fs.writeFile(file, 'OLD-DATA');
+
+  const fetchImpl = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: (name) => (name.toLowerCase() === 'content-length' ? '10' : null) },
+    body: streamOf(Buffer.from('0123456789'))
+  });
+
+  const result = await javaInstall.downloadToFile('https://mirror.example/java.zip', file, {
+    fetchImpl,
+    expectedSize: 10,
+    canFallback: false
+  });
+
+  assert.equal(result.bytes, 10);
+  assert.equal(await fs.readFile(file, 'utf8'), '0123456789');
+});

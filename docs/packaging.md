@@ -11,7 +11,7 @@
 MCDL Launcher.exe          ← Electron 外壳，只负责 UI + 编排
 resources/app.asar         ← 主进程 js + renderer/ + node_modules(仅 electron-updater)
 resources/mcdl/mcdl.jar    ← Java sidecar：版本清单 / 下载 / 解压 / 校验 / 整合包
-resources/jre/             ← 可选内置 JRE（没有则回落用户已装 Java）
+resources/jre/             ← 内置 JRE 21（启动器与 mcdl 的最小运行时，必须随包分发）
 ```
 
 **为什么 jar 在 `resources/` 而不是 asar 里**：`java -jar` 需要一个真实文件路径，asar 是打包归档、java 读不了。所以 jar 走 `extraResources`，主进程用 `process.resourcesPath` 解析（`mcdl-service.js` 的 `resolveMcdlJar()`）。
@@ -50,7 +50,7 @@ Get-ChildItem ..\dist\win-unpacked\resources   # 必须有 app.asar / mcdl\mcdl.
 
 ---
 
-## 2. 内置 JRE（可选，但推荐）
+## 2. 内置 JRE（必需）
 
 ```powershell
 npm run fetch:jre                 # 下载 Temurin JRE 21（默认国内镜像优先，失败回退官方）
@@ -59,6 +59,8 @@ npm run fetch:jre -- --mirror     # 只走清华 TUNA 镜像
 npm run fetch:jre -- --force      # 覆盖已存在的
 ```
 
+- `npm run dist` / `dist:dir` / `dist:portable` 会先自动跑 `fetch:jre`；没有
+  `resources/jre/bin/java.exe` 的包不允许发布。
 - 下载约 46 MB，**不要提交进仓库**（`.gitignore` 已排除 `/electron/jre/*`，只保留 `README.txt` 占位）。
 - 脚本会先查 Adoptium assets 接口拿 SHA-256 / size，下载后校验通过才解压。
 - 目录不存在会导致 `extraResources` 打包报错，所以 `jre/README.txt` 必须留着。

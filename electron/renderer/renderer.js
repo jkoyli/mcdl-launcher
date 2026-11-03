@@ -5216,7 +5216,7 @@
   if (javaDownloadVersion) {
     javaDownloadVersion.addEventListener('change', function () {
       if (javaDownloadHint) {
-        javaDownloadHint.textContent = '将下载 Java ' + javaDownloadVersion.value + '（约 180 MB），装好后自动登记并选中。';
+        javaDownloadHint.textContent = '将下载 Java ' + javaDownloadVersion.value + '（JRE 约 47 MB），装好后自动登记并选中。';
       }
     });
   }

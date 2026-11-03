@@ -9141,12 +9141,12 @@
                 <button class="download-action" id="settingsJavaPick" type="button" title="选择启动器扫描不到的 JDK（会验证并登记）">
                   选择 Java…
                 </button>
-                <button class="download-action" id="settingsJavaInstall" type="button" title="从 Adoptium（Temurin）下载并安装一个 JDK">安装 Java</button>
+                <button class="download-action" id="settingsJavaInstall" type="button" title="从 Adoptium（Temurin）下载并安装一个 JRE（仅运行时）">安装 Java</button>
                 <button class="download-action" id="settingsJavaReset" type="button" disabled title="当前已经是自动选择（按版本要求）">恢复默认</button>
                 <span class="settings-status" id="settingsJavaStatus">—</span>
               </div>
 
-              <p class="settings-note">「安装 Java」会从 Eclipse Adoptium 下载官方 Temurin JDK 到启动器数据目录（约 180 MB），装好后自动登记并选中；不需要管理员权限，也不改系统 PATH。已有运行时可以直接在上面选。</p>
+              <p class="settings-note">「安装 Java」会从 Eclipse Adoptium 下载官方 Temurin JRE（仅运行时，约 47 MB）到启动器数据目录，装好后自动登记并选中；不需要管理员权限，也不改系统 PATH。已有运行时可以直接在上面选。</p>
             </div>
           </div>
 
@@ -10255,7 +10255,7 @@
       </div>
       <div class="dialog-body">
         <p class="dialog-text">
-          启动器需要一份 Java 才能启动游戏。下载会从 Eclipse Adoptium 的官方接口取 Temurin JDK
+          启动器需要一份 Java 才能启动游戏。下载会从 Eclipse Adoptium 的官方接口取 Temurin JRE（仅运行时），
           （默认国内镜像优先、失败回退官方），存到启动器数据目录（不改系统 PATH / JAVA_HOME），
           装好后自动登记并选中。
         </p>
@@ -10271,7 +10271,7 @@
             <span class="create-select-arrow" aria-hidden="true"></span>
           </span>
         </label>
-        <p class="dialog-text" id="javaDownloadHint">下载包约 180 MB，取决于网络速度；安装完成后会回到 Java 列表。</p>
+        <p class="dialog-text" id="javaDownloadHint">下载包约 47 MB（仅运行时），取决于网络速度；安装完成后会回到 Java 列表。</p>
         <p class="dialog-status" id="javaDownloadStatus" role="status" aria-live="polite"></p>
       </div>
       <div class="dialog-foot">

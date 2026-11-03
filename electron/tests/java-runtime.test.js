@@ -293,3 +293,20 @@ test('normalizeJavaRequirement：required <= 8 自动封顶 8，required >= 9 �
     { required: 17, ceiling: 21 }
   );
 });
+
+test('javaCandidatesUnder：能找到 .hmcl/java 这类深层运行时，找到 Java home 后不再向下钻', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mcdl-java-scan-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+
+  const javaPath = path.join(root, 'java', 'jdk-17', 'bin', 'java.exe');
+  await fs.mkdir(path.dirname(javaPath), { recursive: true });
+  await fs.writeFile(javaPath, 'x');
+  // JDK 里的 samples 目录也带 bin/java.exe，但进入 Java home 后不应继续扫
+  const sample = path.join(root, 'java', 'jdk-17', 'samples', 'bin', 'java.exe');
+  await fs.mkdir(path.dirname(sample), { recursive: true });
+  await fs.writeFile(sample, 'x');
+
+  const found = await javaRuntime.javaCandidatesUnder(root, 5);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].toLowerCase(), javaPath.toLowerCase());
+});

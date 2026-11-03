@@ -28,6 +28,10 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
 
+// 与「设置 → 安装 Java」共用同一套选源 / 断点续传 / 校验逻辑：
+// 读清华镜像目录取真实存在的版本，而不是拿官方最新版文件名硬拼（会 404）。
+const javaInstall = require('../java-install');
+
 const JRE_MAJOR = 21;
 const ASSETS_URL =
   `https://api.adoptium.net/v3/assets/latest/${JRE_MAJOR}/hotspot` +
@@ -250,6 +254,20 @@ async function installJavaHome(sourceHome) {
   if (!(await exists(javaPath))) {
     throw new Error(`JRE 落盘后找不到 bin/${JAVA_EXE}：${javaPath}`);
   }
+
+  // 占位 README 是 git 跟踪的：重新下载会删掉整个 jre/，这里补回来，
+  // 保证干净 checkout 里 extraResources 的源目录始终存在。
+  await fs.writeFile(
+    path.join(JRE_DIR, 'README.txt'),
+    '此目录用于放置内置 JRE（Windows x64）。不要提交二进制。\n\n' +
+    '获取方式：`npm run fetch:jre`（流式下载 Temurin JRE 21 并解压到本目录）。\n' +
+    '打包时 extraResources 会把整个 jre/ 放进 resources/jre/；\n' +
+    '运行时按「里面有 bin/java.exe」判断是否可用，README 存在但没 java.exe 会正确返回 null。\n\n' +
+    '解析优先级：MCDL_JAVA → 内置 JRE → 已登记的 JDK → JAVA_HOME → 常见目录 → PATH\n\n' +
+    '本文件是占位，保证 electron-builder 的 extraResources 源目录始终存在（目录缺失会导致打包报错）。\n',
+    'utf8'
+  ).catch(() => {});
+
   return javaPath;
 }
 
@@ -270,15 +288,17 @@ async function main() {
   console.log(`[fetch:jre] 下载 Temurin JRE ${JRE_MAJOR}（Windows x64）…`);
 
   const mode = downloadSourceMode();
-  const asset = await resolveAsset();
-  const urls = [];
-  if (mode !== 'official') urls.push(asset.mirror);
-  if (mode !== 'mirror') urls.push(asset.link);
-  if (urls.length === 0) urls.push(asset.link);
+  const candidates = await javaInstall.resolveDownloadCandidates(JRE_MAJOR, {
+    imageType: 'jre',
+    mode,
+    log: (message) => console.log(`[fetch:jre] ${message}`)
+  });
 
-  console.log(`[fetch:jre] 下载源：${mode}（${asset.name}，${formatMb(asset.size)}）`);
-  if (mode !== 'official') console.log(`[fetch:jre] 国内镜像：${asset.mirror}`);
-  if (mode !== 'mirror') console.log(`[fetch:jre] 官方：${asset.link}`);
+  console.log(
+    `[fetch:jre] 下载源：${mode}（` +
+    candidates.map((item) => `${item.source} ${item.version || JRE_MAJOR}`).join(' -> ') +
+    '）'
+  );
 
   const work = path.join(os.tmpdir(), `mcdl-fetch-jre-${stamp()}`);
   await fs.mkdir(work, { recursive: true });
@@ -286,23 +306,33 @@ async function main() {
   try {
     const zipFile = path.join(work, 'jre.zip');
     let bytes = 0;
-    let used = '';
+    let used = null;
     let lastError = null;
 
-    for (let i = 0; i < urls.length; i += 1) {
-      const url = urls[i];
-      const fromMirror = url === asset.mirror;
-      console.log(`[fetch:jre] ${fromMirror ? '从国内镜像下载' : '从官方下载'}…`);
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i];
+      console.log(
+        `[fetch:jre] 从${candidate.source === 'mirror' ? '国内镜像' : '官方'}下载 ` +
+        `${candidate.version || JRE_MAJOR}（${formatMb(candidate.size)}）…`
+      );
       try {
-        bytes = await downloadToFile(url, zipFile);
-        await verifyZip(zipFile, asset);
-        used = url;
+        const downloaded = await javaInstall.downloadToFile(candidate.url, zipFile, {
+          expectedSize: candidate.size,
+          canFallback: i < candidates.length - 1,
+          onProgress: (message) => console.log(`  ${message}`)
+        });
+        bytes = downloaded.bytes;
+        await javaInstall.verifyDownload(zipFile, {
+          sha256: candidate.sha256,
+          size: candidate.size
+        });
+        used = candidate;
         break;
       } catch (error) {
         lastError = error;
         await fs.rm(zipFile, { force: true }).catch(() => {});
-        if (i < urls.length - 1) {
-          console.log(`[fetch:jre] ${fromMirror ? '镜像不可用' : '下载失败'}：${error.message}，换下一个源重试…`);
+        if (i < candidates.length - 1) {
+          console.log(`[fetch:jre] 下载失败：${error.message}，换下一个源重试…`);
         }
       }
     }

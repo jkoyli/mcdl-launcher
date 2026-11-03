@@ -1,6 +1,6 @@
 # MCDL Launcher
 
-> **v0.3.3 · 内测包**（本地音乐播放器 / Java 国内镜像 / 重影与卡片动效修复）
+> **v0.3.4 · 内测包**（Java 下载修复：镜像按实际版本 / JRE 47 MB / 断点续传 + 内置 JRE）
 > 当前以 **zip 免安装包**分发；更新方式是**文件覆盖**（解压新版本 → 覆盖到启动器目录），见[更新](#更新)。
 
 Windows 上的 Minecraft: Java Edition 启动器。界面为 Electron 自绘的无边框窗口（Hollow Frame），
@@ -54,14 +54,14 @@ Windows 上的 Minecraft: Java Edition 启动器。界面为 Electron 自绘的�
 
 - Windows 10 / 11
 - Node.js 20+
-- JDK 17+ — 运行 `mcdl.jar` 所需
+- 打包版自带 JRE 21（无需自备 Java）；从源码运行需要 JDK 17+（运行 `mcdl.jar`）
 - 游戏运行所需的 Java 由启动器自动探测；安装 1.16 及更早版本时请自备 Java 8
 
 ## 安装与运行
 
 ### 方式一：用内测包（推荐给测试者）
 
-1. 下载 `MCDL-Launcher-0.3.3-x64.zip`
+1. 下载 `MCDL-Launcher-0.3.4-x64.zip`
 2. 解压到任意目录（不要放进 `C:\Program Files`，避免写入受限）
 3. 双击目录里的 `MCDL Launcher.exe`
 
@@ -99,17 +99,18 @@ cd mcdl-launcher
 
 只覆盖这次改动到的程序文件，不动你的账号 / 设置 / 游戏：
 
-1. 下载 `MCDL-Launcher-0.3.3-update.zip` 并解压
-2. 进入解压出来的 `MCDL-Launcher-0.3.3-update` 文件夹，**全选**里面的所有文件和文件夹
+1. 下载 `MCDL-Launcher-0.3.4-update.zip` 并解压
+2. 进入解压出来的 `MCDL-Launcher-0.3.4-update` 文件夹，**全选**里面的所有文件和文件夹
 3. 复制到原来的启动器目录（和 `MCDL Launcher.exe` 同一层），选择「替换目标中的文件」
 4. 重新打开 `MCDL Launcher.exe`
 
-更新包里只有 `MCDL Launcher.exe`、`resources/app.asar`、`resources/mcdl/mcdl.jar`，
-没有 `resources/jre`（内置 JRE 没变）和用户数据，复制很快。
+更新包包含 `MCDL Launcher.exe`、`resources/app.asar`、`resources/mcdl/mcdl.jar` 和
+`resources/jre`（内置 JRE 21，约 47 MB；覆盖后启动器不再需要联网下载 Java），
+不含用户数据。第一次从旧版本升级时更新包会大一些，之后 JRE 没变就会更小。
 
 ### 第一次安装 / 目录损坏：用完整 zip
 
-1. 下载 `MCDL-Launcher-0.3.3-x64.zip`
+1. 下载 `MCDL-Launcher-0.3.4-x64.zip`
 2. 解压到一个空目录（或直接覆盖原目录）
 3. 把里面的所有文件**复制进原来的启动器目录**，覆盖同名文件
 4. 重新打开 `MCDL Launcher.exe`

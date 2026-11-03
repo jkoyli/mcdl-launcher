@@ -20,7 +20,7 @@ electron/
 ├── app-log.js            # 启动器日志落盘：console.* / 崩溃写 <userData>/logs/launcher-*.log
 ├── mcdl-service.js       # 调用 mcdl/mcdl.jar：目录探测、实例扫描、版本列表、安装
 ├── java-runtime.js       # 本机 Java 探测与版本挑选
-├── java-install.js       # 从 Adoptium 下载 / 解压 JDK（默认国内镜像优先）
+├── java-install.js       # 从 Adoptium 下载 / 解压 JRE（默认国内镜像优先）
 ├── version-manifest.js   # 版本 JSON 解析：inheritsFrom / rules / classpath / natives
 ├── launch.js             # 真实启动：命令拼接、natives 解压、进程拉起
 ├── accounts.js           # 离线 / 微软 / authlib-injector 账号、认证服务器、离线皮肤
@@ -257,7 +257,7 @@ MCDL_USER_DATA（环境变量，最高优先）
 | `%APPDATA%\mcdl-launcher-electron\icons\` | 自定义图标图片 |
 | `%APPDATA%\mcdl-launcher-electron\scanned-game-dirs.json` | 主动扫描过的其他启动器目录 |
 | `%APPDATA%\mcdl-launcher-electron\world-backups\<saves 哈希>\<世界>__<时间戳>.zip` | 世界备份 |
-| `%APPDATA%\mcdl-launcher-electron\java\temurin-<主版本>\` | 「安装 Java」下载的 JDK |
+| `%APPDATA%\mcdl-launcher-electron\java\temurin-<主版本>\` | 「安装 Java」下载的 JRE |
 | `%APPDATA%\mcdl-launcher-electron\logs\launcher-<日期>.log` | 启动器自身日志（主进程输出 / 崩溃） |
 | `%APPDATA%\mcdl-launcher-electron\gpu-crash.json` | 最近一次 GPU 崩溃记录（存在时下次启动走软件渲染） |
 | `<gameDir>\logs\mcdl-launcher-<时间戳>.log` | 每次启动的完整输出 |
@@ -396,7 +396,7 @@ allowQuit=false  shutdownPromise=null
 | `accounts:skin-data` | renderer → main | 读取皮肤 PNG 的 data URL（预览） |
 | `settings:get` / `settings:save` | renderer → main | 读取 / 保存启动设置（含下载源、隔离策略、动画开关、游戏设置预设 `presets`） |
 | `settings:preferences` | renderer → main | 启动时只读偏好，不触发 Java 扫描（用于恢复「关闭动画」） |
-| `java:install` | renderer → main | 从 Adoptium 下载并安装指定主版本 JDK（按 `javaSource` 选镜像 / 官方），登记授权后返回 `{ path, info }` |
+| `java:install` | renderer → main | 从 Adoptium 下载并安装指定主版本 JRE（按 `javaSource` 选镜像 / 官方），登记授权后返回 `{ path, info, source, version }` |
 | `java:install-progress` | main → renderer | Java 下载 / 解压进度 |
 | `nbt:pick` | renderer → main | 选 NBT 文件并返回一次性 token + 展平后的行；token 30 分钟有效 |
 | `nbt:save` | renderer → main | 只接受 token，按路径写回标量字段（先备份 `.bak`） |
@@ -640,12 +640,14 @@ CDN 地址时，卡片回落成项目名首字母。
   应用会把预设写回表单并直接保存；主进程 `normalizePresets()` 做长度 / 数值范围 / 枚举校验。
 - 下载源三项会分别进入 `mcdl --list`、`--install`、`--install-loader`、`--list-loaders`。
 - 「下载」页签的 **Java 下载源**（`javaSource`：auto / mirror / official）只影响 Java 安装：
-  auto 先走清华 TUNA 的 Adoptium 镜像、失败回退 GitHub，mirror 只走镜像，official 只走官方；
-  校验值始终来自 Adoptium assets 接口，镜像只搬字节。
+  auto 先读清华 TUNA 的 Adoptium **目录列表**、取镜像上真实存在的最高版本（校验值来自 Adoptium
+  `feature_releases` / 精确版本接口），失败再回退官方；mirror 只走镜像，official 只走官方。
+  不能拿官方最新版文件名硬拼镜像地址：TUNA 同步滞后时必然 404，结果静默走 GitHub。
 - Java 管理页签列出 `settings:get` 扫描到的运行时，可指定固定 Java 或「重新扫描」；「选择 Java…」
-  走系统对话框并登记指纹；「安装 Java」先弹 `dlgJavaDownload`（8 / 17 / 21 / 25），确认后
-  `java:install` 从 Adoptium 下载 Temurin JDK 到 `<userData>/java/temurin-<主版本>`，
-  解压后 `registerJava()` 登记并保存为 `javaPath`。装过的同主版本会直接复用，不重复下载。
+  走系统对话框并登记指纹；「安装 Java」先弹 `dlgJavaDownload`（8 / 11 / 17 / 21 / 25），确认后
+  `java:install` 从 Adoptium 下载 **Temurin JRE**（约 47 MB；JDK 是 4 倍体积，启动器不需要）到
+  `<userData>/java/temurin-<主版本>`，解压后 `registerJava()` 登记并保存为 `javaPath`。
+  装过的同主版本会直接复用，不重复下载；`.download/*.part` 支持断点续传，取消后不会从 0 重来。
 - 关于页签通过 `app:info` 显示版本、Electron / Chromium / Node、平台与数据目录，并提供项目主页 /
   开源许可两个外链；用户协议入口未单独提供。
 - 通用页签新增 **NBT 编辑器**入口：`nbt:pick` 选文件并拿一次性 token，`dlgNbt` 里以
@@ -851,8 +853,10 @@ CDN 地址时，卡片回落成项目名首字母。
 - **更新整合包不认渲染层拼的路径**：`instances:merge-pack` 只用「同一 gameDir + versions 下文件夹名」
   定位临时实例，两边目录都必须在 `versions/` 下；`downloads:install-pack` 的 `gameDir` 必须是已登记的
   游戏目录（`assertGameDirAllowed`）。
-- **Java 安装**：走 Adoptium assets 接口拿 SHA-256 / size，默认从清华 TUNA 镜像下载、失败回退
-  GitHub，落盘后先校验再解压，由主进程 `registerJava()` 登记授权；不改系统 PATH / JAVA_HOME，
+- **Java 安装**：读清华 TUNA 目录列表，取镜像上真实存在的版本，再用 Adoptium 的
+  `feature_releases` / 精确版本接口拿该版本的 SHA-256 / size（不能拿最新版文件名硬拼镜像）；
+  默认下载 JRE 而非 JDK，落盘后先校验再解压，由主进程 `registerJava()` 登记授权；支持
+  Range 断点续传、20 秒空闲超时、15 秒低于 80 KB/s 自动换源；不改系统 PATH / JAVA_HOME，
   也不静默覆盖用户已选的 Java。
 - 启动入口不要加 `--no-sandbox`：它会关掉整个 Chromium 进程沙箱，`webPreferences.sandbox` 随之失效。
   排查问题请用 `npm run start:troubleshoot`。

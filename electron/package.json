@@ -1,6 +1,6 @@
 {
   "name": "mcdl-launcher-electron",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "description": "MCDL Launcher · Hollow Frame Electron UI",
   "author": {
@@ -21,6 +21,9 @@
     "dist:dir": "electron-builder --dir",
     "dist": "electron-builder --win",
     "dist:portable": "electron-builder --win portable",
+    "predist": "node scripts/fetch-jre.js",
+    "predist:dir": "node scripts/fetch-jre.js",
+    "predist:portable": "node scripts/fetch-jre.js",
     "fetch:jre": "node scripts/fetch-jre.js"
   },
   "engines": {
