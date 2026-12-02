@@ -86,12 +86,13 @@ public final class LauncherDirs {
         }
 
         // ---------- PCL ----------
+        // LaunchFolders 是 PCL 的「启动文件夹」字典，序列化成「名称>路径|名称2>路径2」。
+        // 不能把整条直接当路径：名称里的 '>' 在 Windows 上是非法路径字符，
+        // Paths.get 会抛 InvalidPathException，整个 --list-dirs 直接失败（退出码 1）。
         String launchFolders = regQuery("HKCU\\Software\\PCL", "LaunchFolders");
         if (launchFolders != null) {
             for (String part : launchFolders.split("\\|")) {
-                if (!part.isBlank()) {
-                    add(byPath, Paths.get(part.trim()), "PCL", false);
-                }
+                addFolderEntry(byPath, part, "PCL", false);
             }
         }
         for (Path exe : findPclExecutables(userHome, appData)) {
@@ -100,10 +101,7 @@ public final class LauncherDirs {
                 setup = exe.getParent().resolve("Setup.ini");
             }
             if (Files.isRegularFile(setup)) {
-                String selected = iniValue(setup, "LaunchFolderSelect");
-                if (selected != null && !selected.isBlank()) {
-                    add(byPath, Paths.get(selected.trim()), "PCL 当前", true);
-                }
+                addFolderEntry(byPath, iniValue(setup, "LaunchFolderSelect"), "PCL 当前", true);
             }
             // PCL 便携版常见布局：exe 旁边就是 .minecraft
             add(byPath, exe.getParent().resolve(".minecraft"), "PCL 相邻", false);
@@ -236,20 +234,16 @@ public final class LauncherDirs {
         }
         try {
             Json.Value root = Json.parse(file);
+            // 逐条容错：某一条路径写坏了只跳过这一条，不能把后面所有条目一起丢掉。
             for (Json.Value dir : root.path("directories").asList()) {
-                String path = dir.opt("path").asString("");
-                if (!path.isBlank()) {
-                    add(out, Paths.get(path), "HMCL", true);
-                }
+                addFolderEntry(out, dir.opt("path").asString(""), "HMCL", true);
             }
             // 老版 hmcl.json：gameDir / gameDirectory
             String legacy = root.opt("gameDir").asString("");
             if (legacy.isBlank()) {
                 legacy = root.opt("gameDirectory").asString("");
             }
-            if (!legacy.isBlank()) {
-                add(out, Paths.get(legacy), "HMCL", true);
-            }
+            addFolderEntry(out, legacy, "HMCL", true);
         } catch (Exception ignored) {
             // 配置格式不认识就跳过
         }
@@ -393,6 +387,54 @@ public final class LauncherDirs {
     }
 
     //----------------------------------------------------------------------
+
+    /**
+     * 把一条「启动器里的文件夹配置」解析成路径，坏条目返回 {@code null}。
+     *
+     * <p>PCL2 的「启动文件夹」是一个字典（名字 → 路径），写进
+     * {@code HKCU\Software\PCL\LaunchFolders} 时序列化成
+     * {@code 名称>路径|名称2>路径2}。直接把整条丢给 {@link Paths#get} 会在
+     * {@code >} 上抛 {@code InvalidPathException}——Windows 上 {@code >} 是非法路径字符——
+     * 进而让整个 {@code --list-dirs} 以退出码 1 失败。这里统一做三件事：</p>
+     * <ol>
+     *   <li>去掉首尾引号与空白（PCL 有时把带空格的路径用引号包住）；</li>
+     *   <li>有 {@code >} 时取其**最后一段**（名称里也可能有 {@code >}，路径里不会有）；</li>
+     *   <li>解析失败只丢这一条，不影响其它来源的条目。</li>
+     * </ol>
+     */
+    static Path parseFolderEntry(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = raw.trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
+            text = text.substring(1, text.length() - 1).trim();
+        }
+        int sep = text.lastIndexOf('>');
+        if (sep >= 0) {
+            text = text.substring(sep + 1).trim();
+        }
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return Paths.get(text);
+        } catch (RuntimeException e) {
+            // InvalidPathException（非法字符 / 空路径 / 设备路径…）：跳过这一条
+            return null;
+        }
+    }
+
+    /** 解析一条原始配置再登记；解析不出来就静默跳过（单条容错）。 */
+    private static void addFolderEntry(Map<String, DirInfo> out, String raw, String source, boolean current) {
+        Path dir = parseFolderEntry(raw);
+        if (dir != null) {
+            add(out, dir, source, current);
+        }
+    }
 
     private static void add(Map<String, DirInfo> out, Path dir, String source, boolean current) {
         if (dir == null) {

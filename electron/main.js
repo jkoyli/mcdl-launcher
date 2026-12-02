@@ -2587,7 +2587,10 @@ function registerIpcHandlers() {
     try {
       const ownDir = await mcdl.detectGameDir();
       const cachedDirs = await readScanCache();
-      const foundDirs = await mcdl.findOtherGameDirs();
+      // --list-dirs 失败（其他启动器的配置格式怪）只降级成一条提示：
+      // 仍然用缓存里的目录完成这次扫描，而不是让整个按钮报错。
+      const scan = await mcdl.scanOtherGameDirs();
+      const foundDirs = scan.dirs;
       const mergedDirs = uniqueDirs([...cachedDirs, ...foundDirs])
         .filter((dir) => dir.toLowerCase() !== ownDir.toLowerCase());
 
@@ -2603,6 +2606,7 @@ function registerIpcHandlers() {
       snapshot.newlyScanned = foundDirs.length;
       snapshot.scanCache = mergedDirs;
       snapshot.cachePersisted = cachePersisted;
+      snapshot.scanWarning = scan.error;
       return snapshot;
     } catch (error) {
       console.error('[instances] scan other launchers failed:', error);

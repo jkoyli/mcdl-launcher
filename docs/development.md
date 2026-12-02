@@ -197,6 +197,19 @@ NeoForge 的版本号反推 MC 版本按 HMCL 的规则处理（`21.1.9` → 1.2
 `20.4.x` → 1.20.4；1.20.1 走 `net.neoforged:forge` 的 47.1.x）。
 OptiFine 需要官网安装器（没有稳定的机器可读列表），LiteLoader 停在 1.12.2，两者不提供自动安装。
 
+**目录识别要容错**（实测事故）：`--list-dirs` 读的是其他启动器写的配置，格式不受我们控制。
+PCL2 的「启动文件夹」是 `名称>路径|名称2>路径2` 字典，旧版 mcdl 把整条丢给 `Paths.get()`，
+`>` 在 Windows 上是非法路径字符 → `InvalidPathException` → 整个命令退出码 1 →
+界面「扫描实例」整页报错，连 HMCL 的目录都扫不到。现在两层都堵住了：
+
+- mcdl 侧：`LauncherDirs.parseFolderEntry()` 剥掉「名称>」前缀（有多个 `>` 取最后一段）、
+  去引号，`Paths.get` 包在 `try/catch` 里，**单条坏配置只跳过这一条**；HMCL 的
+  `user-game-directories.json` 也改成逐条容错（原来一条坏路径会丢掉它后面的全部条目）。
+- Electron 侧：`mcdl-service.scanOtherGameDirs()` 把 `--list-dirs` 失败降级成
+  `{ dirs: [], error }`，`instances:scan-other` 仍用扫描缓存里的目录完成这次扫描，
+  只给界面一条 `scanWarning`（「其他启动器目录识别失败：…（已改用缓存里的 N 个目录）」）。
+  回归用例：`electron/tests/scan-other-degrade.test.js`。
+
 `mcdl/README.md` 为上游原始文档；本仓库对它的集成说明见下一节「数据文件」。
 
 ## 渲染策略
@@ -343,7 +356,7 @@ allowQuit=false  shutdownPromise=null
 | `window:is-maximized` | renderer → main | 查询最大化状态 |
 | `window:maximized-changed` | main → renderer | 最大化状态广播 |
 | `instances:list` | renderer → main | 扫描实例（自身目录 + 已添加的游戏文件夹 + 已缓存的其他启动器） |
-| `instances:scan-other` | renderer → main | 主动扫描 PCL / HMCL 并写缓存 |
+| `instances:scan-other` | renderer → main | 主动扫描 PCL / HMCL 并写缓存；`--list-dirs` 失败（其他启动器配置格式怪）时**降级**：仍用缓存目录完成扫描，只带回 `scanWarning` 供界面提示，不抛错 |
 | `versions:list` | renderer → main | 通过 `mcdl --list` 拉取版本列表 |
 | `downloads:versions` | renderer → main | 下载中心的版本目录：`{ versions, latestRelease, latestSnapshot }`，`force` 绕过 10 分钟缓存 |
 | `downloads:pick-pack` | renderer → main | 选择整合包（`.zip` / `.mrpack`）并返回预览（条目数 / mod 数 / 前 60 个条目） |

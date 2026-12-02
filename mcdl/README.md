@@ -1,4 +1,4 @@
-﻿# MCDL 1.0.7 — Minecraft 原版下载器
+# MCDL 1.0.7 — Minecraft 原版下载器
 
 ![界面](docs/gui.png)
 
@@ -84,6 +84,9 @@ MCDL 启动时会自动识别本机启动器在用的 `.minecraft`，直接装�
 - **PCL2**：注册表 `HKCU\Software\PCL\LaunchFolders`；以及找到 `Plain Craft Launcher 2.exe` 后读
   `<exeDir>\PCL\Setup.ini` 里的 `LaunchFolderSelect`（PCL 的「当前游戏目录」就存这里）；
   同时把 exe 旁边的 `.minecraft` 也算候选（便携版布局）。
+  `LaunchFolders` 是 PCL 的「启动文件夹」字典，序列化成 `名称>路径|名称2>路径2`——解析时
+  会剥掉 `名称>` 前缀（`>` 是 Windows 的非法路径字符，直接 `Paths.get` 会让 `--list-dirs`
+  整体失败）。单条配置写坏了只跳过这一条，不影响其它来源。
 - **HMCL**：`%APPDATA%\.hmcl\config\user-game-directories.json` 里的 `directories[].path`；
   兼容老版 `hmcl.json` 的 `gameDir`。
 - **兜底**：扫 `%APPDATA%`、各盘符浅层，以及带 `PCL.ini` / 版本内 `.hmcl` 标记的目录。

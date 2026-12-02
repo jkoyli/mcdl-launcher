@@ -46,6 +46,14 @@
     --muted: rgba(199, 212, 230, .58);
     --faint: rgba(199, 212, 230, .34);
     --hairline: rgba(255, 255, 255, .34);
+    /* 全局外观（设置 → 外观 → 文字与内容）：默认值 = 改动前的观感。
+       --ui-font / --ui-text 由 renderer.js 在首帧前按 localStorage 覆盖；
+       --veil-alpha 只在沉浸模式下被卡片底板使用；
+       --wall-media-blur 是「壁纸整体清晰度」，与框外模糊 --wall-blur 叠加。 */
+    --ui-font: "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    --ui-text: var(--ink);
+    --veil-alpha: .35;
+    --wall-media-blur: 0px;
     --accent: #9fd0ff;
     /* 强调色的 RGB 三通道：样式里 250+ 处 rgba(var(--accent-rgb), α) 都走这个变量，
        色彩模式（自定义主色）因此只需改 --accent / --accent-rgb 两个变量。 */
@@ -66,9 +74,9 @@
 
   body {
     background: #080a0e;
-    color: var(--ink);
+    color: var(--ui-text);
     overscroll-behavior: none;
-    font-family: "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    font-family: var(--ui-font);
     -webkit-font-smoothing: auto;
     text-rendering: geometricPrecision;
   }
@@ -632,7 +640,9 @@
     overflow: hidden;
   }
 
-  /* inset:-6% 是给模糊留的余量：正好贴边时四边会有一圈透明毛边。 */
+  /* inset:-6% 是给模糊留的余量：正好贴边时四边会有一圈透明毛边。
+     图片的整体清晰度（--wall-media-blur）与框外模糊（--wall-blur）叠加；
+     视频不参与清晰度滑块，只保留原来的框外模糊。 */
   #wallOuter > img,
   #wallOuter > video {
     position: absolute;
@@ -642,6 +652,14 @@
     object-fit: cover;
     filter: blur(var(--wall-blur));
     transform: translateZ(0);
+  }
+
+  #wallOuter > img {
+    filter: blur(calc(var(--wall-blur) + var(--wall-media-blur)));
+  }
+
+  #wallInnerMedia > img {
+    filter: blur(var(--wall-media-blur));
   }
 
   /* 暗化必须是伪元素：跟 blur 放同一个节点上，暗化层的边缘也会被糊掉。 */
@@ -3467,6 +3485,40 @@
 
   .settings-line__range {
     gap: 9px;
+  }
+
+  /* LineInput：字体族这类自由文本，和 line-select 同一套紧凑样式 */
+  .line-text {
+    width: clamp(150px, 24vw, 240px);
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 3px;
+    background: rgba(10, 15, 23, .55);
+    color: rgba(226, 238, 251, .82);
+    font-family: inherit;
+    font-size: 8.5px;
+    letter-spacing: .04em;
+  }
+
+  .line-text::placeholder {
+    color: rgba(199, 212, 230, .26);
+  }
+
+  .line-text:focus,
+  .line-text:focus-visible {
+    border-color: rgba(var(--accent-rgb), .5);
+    outline: none;
+  }
+
+  .line-text.is-invalid {
+    border-color: rgba(255, 132, 132, .64);
+  }
+
+  .settings-check--inline {
+    align-items: center;
+    line-height: 1;
+    white-space: nowrap;
   }
 
   /* LineSelect：右对齐的紧凑下拉 */
@@ -7290,9 +7342,16 @@
   }
 
   /* 壁纸本身自带 blur，抵消反相时要把 blur 一并带上 */
-  html[data-theme="light"] #wallOuter > img,
+  html[data-theme="light"] #wallOuter > img {
+    filter: blur(calc(var(--wall-blur) + var(--wall-media-blur))) invert(1) hue-rotate(180deg);
+  }
+
   html[data-theme="light"] #wallOuter > video {
     filter: blur(var(--wall-blur)) invert(1) hue-rotate(180deg);
+  }
+
+  html[data-theme="light"] #wallInnerMedia > img {
+    filter: blur(var(--wall-media-blur)) invert(1) hue-rotate(180deg);
   }
 
   html[data-theme="light"] body.is-software #wallOuter > img,
@@ -7335,6 +7394,11 @@
   .line-color::-webkit-color-swatch {
     border: 0;
     border-radius: 2px;
+  }
+
+  .line-color:disabled {
+    opacity: .38;
+    cursor: not-allowed;
   }
 
   .line-swatches {
@@ -8074,6 +8138,100 @@
     }
   }
 
+  /* ---------------------------------------------------------
+     L4 沉浸模式 + 全局外观（字体 / 文字色 / 虚实）
+     ---------------------------------------------------------
+     body.is-immersive 只由 renderer.js 的壁纸应用路径维护：
+     自定义壁纸真正挂载成功后加，任何一次 teardown / 回到默认样式都减。
+     本段只做局部覆盖，不删 DOM；退出时 class 一移除就完全恢复。
+     顶部标题栏、导航 rail、状态条是操作入口，故意不在隐藏列表里。
+     --------------------------------------------------------- */
+  body.is-immersive .frame,
+  body.is-immersive .frame-label {
+    opacity: 0;
+    visibility: hidden;
+  }
+
+  /* 新闻面板隐藏但保留网格占位，避免左侧主内容突然变宽 */
+  body.is-immersive .stage-news {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* 壁纸自身的网格 / 暗角遮罩属于装饰，沉浸时让图片本体直接露出来。
+     可读性交给下面的 --veil-alpha 底板和原有的文字投影。 */
+  body.is-immersive #wallInner::before,
+  body.is-immersive #wallInner::after {
+    display: none;
+  }
+
+  /* 卡片只保留一层可调的纯色文字底板：去掉渐变、描边、圆角阴影与毛玻璃。
+     --veil-alpha：0 = 完全透出壁纸，1 = 实心底板。 */
+  body.is-immersive .console-card,
+  body.is-immersive .settings-block,
+  body.is-immersive .account-tile,
+  body.is-immersive .account-action,
+  body.is-immersive .latest-card,
+  body.is-immersive .version-card,
+  body.is-immersive .download-source__card,
+  body.is-immersive .addon-card,
+  body.is-immersive .shot-card,
+  body.is-immersive .wall-card,
+  body.is-immersive .detail-panel,
+  body.is-immersive .content-panel,
+  body.is-immersive .world-panel,
+  body.is-immersive .music-panel {
+    border-color: transparent !important;
+    background: rgba(6, 10, 16, var(--veil-alpha)) !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  body.is-immersive .console-card::before {
+    display: none;
+  }
+
+  /* 这些是布局分隔线，不是控件本身；隐藏后控件仍然可点可用。 */
+  body.is-immersive .create-form,
+  body.is-immersive .account-section-head,
+  body.is-immersive .instance-list,
+  body.is-immersive .download-tabs,
+  body.is-immersive .settings-line,
+  body.is-immersive .create-intro {
+    border-color: transparent;
+  }
+
+  body.is-immersive .create-intro {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  /* 正文文字色：只覆盖明确的正文类选择器，强调色 / 状态色 / 链接保持原样。
+     默认「跟随主题」时不带 has-custom-text，--ui-text 就是 var(--ink)，
+     因此这一整段在默认状态下没有实际改动。 */
+  body.has-custom-text .create-title,
+  body.has-custom-text .create-desc,
+  body.has-custom-text .create-label,
+  body.has-custom-text .create-intro,
+  body.has-custom-text .stage-copy,
+  body.has-custom-text .stage-title,
+  body.has-custom-text .news-item h3,
+  body.has-custom-text .news-item p,
+  body.has-custom-text .console-card,
+  body.has-custom-text .console-head,
+  body.has-custom-text .settings-block,
+  body.has-custom-text .settings-block__head,
+  body.has-custom-text .settings-line__label,
+  body.has-custom-text .settings-note,
+  body.has-custom-text .settings-check,
+  body.has-custom-text .account-empty,
+  body.has-custom-text .account-section-head span:first-child,
+  body.has-custom-text .line-select,
+  body.has-custom-text .line-text {
+    color: var(--ui-text);
+  }
 
 </style>
 </head>
@@ -9439,6 +9597,90 @@
               <p class="settings-note">
                 壁纸全部来自本机，不联网、不上传。视频用双视频解码（内外各一），1080p 约多占
                 60–120 MB 显存；软件渲染下会自动降为静态首帧。
+              </p>
+            </div>
+
+            <!-- 全局外观：字体 / 文字颜色 / 虚实。持久化在 localStorage，与主题同一份数据。 -->
+            <div class="settings-block">
+              <div class="settings-block__head">
+                <span>文字与内容 / Text</span>
+                <span>即时生效 · 全局</span>
+              </div>
+
+              <div class="settings-line">
+                <span class="settings-line__label">
+                  界面字体
+                  <span class="settings-line__hint">系统字体 / 内置字体 / 自定义字体族</span>
+                </span>
+                <span class="settings-line__control">
+                  <select class="line-select" id="settingsUiFont" aria-label="界面字体">
+                    <option value="system">跟随系统</option>
+                    <option value="yahei">微软雅黑</option>
+                    <option value="sourcehan">思源黑体</option>
+                    <option value="pingfang">苹方</option>
+                    <option value="song">宋体</option>
+                    <option value="custom">自定义</option>
+                  </select>
+                </span>
+              </div>
+
+              <div class="settings-line">
+                <span class="settings-line__label">
+                  自定义字体族
+                  <span class="settings-line__hint">仅字母 / 数字 / 逗号 / 空格 / 引号 / - / _</span>
+                </span>
+                <span class="settings-line__control">
+                  <input class="line-text" id="settingsUiFontCustom" type="text" maxlength="160"
+                         placeholder="&quot;Microsoft YaHei&quot;, sans-serif"
+                         autocomplete="off" spellcheck="false" aria-label="自定义字体族">
+                </span>
+              </div>
+
+              <div class="settings-line">
+                <span class="settings-line__label">
+                  文字颜色
+                  <span class="settings-line__hint">跟随主题，或单独指定正文色</span>
+                </span>
+                <span class="settings-line__control">
+                  <input class="line-color" type="color" id="settingsTextColor" value="#e9eff8" aria-label="自定义文字颜色">
+                  <label class="settings-check settings-check--inline" for="settingsTextFollow">
+                    <input type="checkbox" id="settingsTextFollow" checked>
+                    <span>跟随主题</span>
+                  </label>
+                </span>
+              </div>
+
+              <div class="settings-line">
+                <span class="settings-line__label">
+                  文字底板不透明度
+                  <span class="settings-line__hint">0 = 透出壁纸 · 100 = 实心底板</span>
+                </span>
+                <span class="settings-line__control settings-line__range">
+                  <input class="line-range" id="settingsVeilAlpha" type="range" min="0" max="100" step="1" value="35" aria-label="文字底板不透明度">
+                  <span class="settings-line__value" id="settingsVeilAlphaValue">35</span>
+                </span>
+              </div>
+
+              <div class="settings-line">
+                <span class="settings-line__label">
+                  壁纸清晰度
+                  <span class="settings-line__hint">0 = 清晰 · 100 = 很模糊 · 视频壁纸不参与</span>
+                </span>
+                <span class="settings-line__control settings-line__range">
+                  <input class="line-range" id="settingsWallClarity" type="range" min="0" max="100" step="1" value="0" aria-label="壁纸清晰度">
+                  <span class="settings-line__value" id="settingsWallClarityValue">0</span>
+                </span>
+              </div>
+
+              <div class="settings-actions">
+                <button class="download-action" id="settingsAppearanceReset" type="button">恢复默认</button>
+                <span class="settings-status" id="settingsAppearanceStatus" role="status" aria-live="polite">—</span>
+              </div>
+
+              <p class="settings-note">
+                使用自定义图片或视频壁纸时会自动进入沉浸模式：首页方框、新闻面板和卡片描边/阴影隐藏，
+                只保留文字与操作控件。上方的「文字底板不透明度」控制沉浸时文字背后的纯色层；
+                「壁纸清晰度」只模糊图片本身，与壁纸设置里的「框外模糊」叠加，视频不参与。
               </p>
             </div>
 

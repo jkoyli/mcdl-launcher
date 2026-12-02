@@ -634,6 +634,32 @@ async function findOtherGameDirs() {
   return others;
 }
 
+/**
+ * 「扫描其他启动器」的容错版：`--list-dirs` 失败时不再让整个按钮报错。
+ *
+ * mcdl 的目录识别要读其他启动器的配置（PCL 注册表 / Setup.ini、HMCL 的 json），
+ * 那些文件由第三方启动器写入、格式不受我们控制——一条怪配置就能让 mcdl 以
+ * 退出码 1 结束（历史案例：PCL 的「启动文件夹」是 `名称>路径` 字典，`>` 是非法路径字符）。
+ * 这类失败应当只损失「本次能发现的新目录」，而不是连扫描缓存里已有的目录一起用不了。
+ *
+ * @param {() => Promise<string[]>} [scan] 真正执行扫描的函数（默认 findOtherGameDirs，便于测试注入）
+ * @returns {Promise<{ dirs: string[], error: { message: string, code: number|null }|null }>}
+ */
+async function scanOtherGameDirs(scan = findOtherGameDirs) {
+  try {
+    return { dirs: await scan(), error: null };
+  } catch (error) {
+    console.warn('[mcdl] --list-dirs 失败，改用扫描缓存:', error && error.message ? error.message : error);
+    return {
+      dirs: [],
+      error: {
+        message: String((error && error.message) || error || '未知错误'),
+        code: Number.isInteger(error && error.code) ? error.code : null
+      }
+    };
+  }
+}
+
 function shortHash(value) {
   return crypto.createHash('sha1').update(String(value)).digest('hex').slice(0, 8);
 }
@@ -1260,6 +1286,7 @@ module.exports = {
   ensureGameDir,
   detectGameDir,
   findOtherGameDirs,
+  scanOtherGameDirs,
   scanInstances,
   listVersions,
   versionCatalog,

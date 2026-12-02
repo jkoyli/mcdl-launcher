@@ -125,7 +125,12 @@ for (const rel of exists) {
 
 const commits = git(['log', '--oneline', `${base}..HEAD`]).split(/\r?\n/).filter(Boolean);
 
+// manifest 的字段顺序与取值口径固定（见 updates/README.md「manifest 字段」）：
+//   - sha256 一律小写 64 位 hex，size 一律字节，commit 一律完整 40 位；
+//   - 结构恒定，缺的值写 '' / 0 / [] / null，不要省略键；
+//   - tests 的四个计数必须来自同一次真实全量运行，环境写进 environment。
 const manifest = {
+  schemaVersion: 1,
   name: options.name,
   createdAt: new Date().toISOString(),
   note: options.note,
@@ -134,19 +139,33 @@ const manifest = {
   headCommit,
   workingTreeDirty: git(['status', '--porcelain']).length > 0,
   commits,
+  // 发版后补：releaseTag / releaseCommit 指向那次 release 提交。
+  releaseTag: '',
+  releaseCommit: '',
   files,
   deleted,
   tests: {
     command: 'node --test --test-isolation=none tests/*.test.js',
     total: null,
     passed: null,
-    note: '跑完后把 total / passed 填进来'
+    failed: null,
+    skipped: null,
+    environment: '',
+    note: '跑完后把 total / passed / failed / skipped 与 environment 填进来'
   },
   artifact: {
     name: '',
     size: 0,
     sha256: '',
     note: '打好的 zip 不进备份目录，只记录文件名 / 大小 / SHA-256'
+  },
+  updatePackage: {
+    name: '',
+    size: 0,
+    sha256: '',
+    folder: '',
+    contents: [],
+    note: '没有出小版本更新包时，name / sha256 留空、size 为 0'
   }
 };
 

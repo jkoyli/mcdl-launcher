@@ -500,3 +500,101 @@
 **验证**：`build.ps1` 退出码 0（21 源文件）；`mcdl.jar` 204.1 KB / 73 条目（去掉 C# 载荷后变小）；`--version` → `MCDL 1.0.8`；`mcdl/src` 内 `McdlDialog` 引用 **0**；`Test-Path mcdl/McdlDialog.exe` → False；`native/` 不存在；Electron 全量测试 **284/284 pass**。
 
 **已知取舍**：选择框从资源管理器风格的 `IFileOpenDialog` 退成 Swing `JFileChooser`（观感较旧，且与 Electron 侧原生对话框不一致）；「打开文件夹」失去 `ShellExecuteEx` 的真实 HRESULT，只能靠「explorer 立即异常退出」判负，HIPS 拦截时仍走应用内 `FolderWindow` 兜底（与旧行为一致）。这是为了消除未签名 exe 付出的代价，仅影响备用 Swing GUI。
+
+---
+
+## §13 2026-11-02 第六批：壁纸沉浸模式 + 全局字体/文字色/虚实（清单外）
+
+> 产品需求：使用自定义图片作壁纸时，首页方框、新闻等装饰全部隐藏并联动全局；同时提供字体、文字颜色、虚实两项的自定义。
+> 交付由子代理完成，主会话独立复核（见 13.3）。
+
+### 13.1 沉浸模式（自动，无开关）
+
+| 项 | 实现 |
+|---|---|
+| 判定 | `wallMode === 'custom'` **且**壁纸条目已解析出真实 `item.url`（文件存在、非 missing）；图片与视频都进沉浸，视频额外 `is-immersive-video` |
+| class | 加：`wallApply()` 内 `has-wallpaper` 之后；减：`wallTeardown()` 内（覆盖切回默认、文件丢失、加载失败、每次重挂载） |
+| 隐藏 | `.frame`、`.frame-label`、`.stage-news`（`visibility:hidden` 保留占位）、`#wallInner::before/::after` 网格与暗角 |
+| 削弱为单层底板 | `.console-card`、`.settings-block`、`.account-tile`、`.account-action`、`.latest-card`、`.version-card`、`.download-source__card`、`.addon-card`、`.shot-card`、`.wall-card`、`.detail-panel`、`.content-panel`、`.world-panel`、`.music-panel` 的渐变/描边/阴影/毛玻璃 |
+| 保留 | 顶部标题栏、导航 rail、状态条（操作入口，不隐藏） |
+
+全部样式限定在 `body.is-immersive` 下，不删 DOM，退出即完全恢复。
+
+### 13.2 三个全局自定义
+
+| 项 | id | CSS 变量 | 说明 |
+|---|---|---|---|
+| 字体 | `settingsUiFont` / `settingsUiFontCustom` | `--ui-font` | 预设：跟随系统 / 微软雅黑 / 思源黑体 / 苹方 / 宋体 / 自定义 |
+| 文字颜色 | `settingsTextColor` / `settingsTextFollow` | `--ui-text` | 默认「跟随主题」；取消后正文类用自定义色，浅色主题做 invert 逆变换保持观感 |
+| 虚实 ① 文字底板 | `settingsVeilAlpha`（0–100，默认 35） | `--veil-alpha` | 0 = 完全透出壁纸，100 = 实心面板 |
+| 虚实 ② 壁纸清晰度 | `settingsWallClarity`（0–100） | `--wall-media-blur`（0–24px） | 与原「框外模糊」`--wall-blur` 独立：外框 = `blur(blur+media)`，框内 = `blur(media)`；**视频不参与** |
+| 复位 | `settingsAppearanceReset` / `settingsAppearanceStatus` | — | 一次复位字体/文字色/两个滑块 |
+
+- 字体族经白名单清洗（仅字母数字、逗号、空格、引号、`-`、`_`，上限 160；拒绝 `; { } ( ) \ @`、`url(`、`expression`）。
+- 文字颜色只接受 `#rgb` / `#rrggbb`。
+- 所有控件 `input` 预览、`change` 持久化；**非沉浸状态下字体与文字色同样生效**。
+- 持久化：`mcdl.theme.v1` 由 `{mode,colorStyle,accent}` 扩展为再加 `{uiFont,uiFontCustom,textColor,textFollowTheme,veilAlpha,wallClarity}`，旧数据缺键走默认；写入时主题与外观合并，互不覆盖；IIFE 开头同步 `appearanceApply()` 防首屏跳变。
+
+### 13.3 复核结果（主会话）
+
+| 检查 | 结果 |
+|---|---|
+| `node --check renderer.js` | ✅ |
+| 新 id 双向存在 | 8/8 全部 html=1~2 / js≥1 ✅ |
+| 全局 id 唯一性 | 493 个 id，**0 重复** ✅ |
+| CSS 配平 | 花括号 1042/1042 ✅ |
+| 变量落地 | `--veil-alpha` 5 处 / `--wall-media-blur` 7 处 / `--ui-font` 3 处 / `--ui-text` 5 处 ✅ |
+| 沉浸样式规模 | `is-immersive` 28 处 CSS / 4 处 JS ✅ |
+| 纯函数 | `appearanceNormalizeFontFamily` 7 处引用、`appearanceLightTextFeed` 2 处；代理自测 24 条断言通过 |
+| 全量测试 | 改前改后一致：**385 tests / 383 pass / 1 fail / 1 skipped**（唯一失败为 `game-window` 在沙箱内无法 spawn，属环境性） |
+
+### 13.4 已知取舍与风险
+
+1. **浅色模式仍靠 `filter: invert(1) hue-rotate(180deg)`**（约 300 处硬编码深色）。自定义文字色已做逆变换，但底板/图片会出现反相后的观感偏移；原生控件靠 `color-scheme: light` 校正。
+2. **视频壁纸只进沉浸、不参与清晰度滑块**（界面已写明）。
+3. **自定义字体族不允许中文**（安全白名单），中文族名请用英文名或内置预设；未安装的字体自动回落系统字体。
+4. 沉浸模式依赖 body class 与 `wallTeardown()` 的完备性；已覆盖默认样式/丢失/失败/重挂载四条退场路径。
+
+### 13.5 待拍板（阻塞在决策，不在实现）
+
+| # | 事项 | 说明 |
+|---|---|---|
+| 1 | 外观设置是否进 `settings.json` | 主题与外观现存 `localStorage('mcdl.theme.v1')`，因为 `main.js` 的 `normalizeExtraSettings` 白名单会**丢弃未知键**。渲染层已写好探测（支持即自动改走 `settings:save`）。要补的键：`themeMode` / `colorStyle` / `accentColor` / `uiFont` / `uiFontCustom` / `textColor` / `textFollowTheme` / `veilAlpha` / `wallClarity`。**需等并行会话停止改 `main.js` 再做**。 |
+| 2 | 浅色是否重做为「正改变量覆盖」 | 反相方案能用但有 13.4 的副作用；正改需要把约 300 处颜色收敛为 tokens，工作量约 2–3 天。当前判断：**先收，标为已知技术债**。 |
+
+---
+
+## §14 2026-11-11 修复：PCL「启动文件夹」让 `--list-dirs` 整体失败（「扫描实例」报 `Illegal char <>>`）
+
+**症状**（用户报，原文）：点「扫描实例」→
+`扫描失败：Error invoking remote method 'instances:scan-other'：Error: 扫描其他启动器实例失败：mcdl 执行失败（退出码 1）错误：Illegal char <>> at index 3: PCL>D:\VMC2\PCL\PCL\.minecraft`
+
+**根因**：PCL2 的「启动文件夹」是「名字 → 路径」的字典，写进注册表 `HKCU\Software\PCL\LaunchFolders`
+与 `Setup.ini` 的 `LaunchFolderSelect` 时序列化成 `名称>路径|名称2>路径2`。`LauncherDirs.detect()`
+只按 `|` 切开，没剥掉「名称>」，把 `PCL>D:\…` 整条交给 `Paths.get()`；`>` 在 Windows 上是非法路径字符
+→ `InvalidPathException` → `Main` 兜底 catch 打印「错误：…」并以退出码 1 结束 → Electron 的 `runMcdl`
+再包成「mcdl 执行失败（退出码 1）」。异常在 `detect()` 前半段抛出，**连 HMCL 的目录也一起扫不到**。
+
+**为什么开发机不复现**：本机 `LaunchFolders` 是空串、`Setup.ini` 的 `LaunchFolderSelect` 是裸路径，
+`isBlank()` 与裸路径两条都恰好绕过；只有「配过命名启动文件夹」的机器才踩得到。
+
+**修复（两层）**：
+
+| 层 | 改动 |
+|---|---|
+| mcdl | 新增 `LauncherDirs.parseFolderEntry()`：去首尾引号 → 有 `>` 取**最后一段** → `Paths.get` 包在 `try/catch (RuntimeException)` 里；`addFolderEntry()` 统一登记。注册表 `LaunchFolders`、`Setup.ini` 的 `LaunchFolderSelect`、HMCL `user-game-directories.json` 都走它；HMCL 侧改成**逐条容错**（原实现一条坏路径会丢掉它后面的全部条目） |
+| Electron | `mcdl-service.scanOtherGameDirs()` 把 `--list-dirs` 失败降级成 `{ dirs: [], error }`；`instances:scan-other` 仍用扫描缓存完成这次扫描，只带回 `scanWarning`；渲染层状态行改成「其他启动器目录识别失败：…（已改用缓存里的 N 个目录）」，不再整页报错 |
+
+**验证（本会话实测，不是推断）**：
+
+| 检查 | 结果 |
+|---|---|
+| 复现（旧 jar = `HEAD`）：伪造 `Setup.ini` 写 `LaunchFolderSelect:PCL><真实目录>`，`java -Duser.home=<fake> -jar mcdl-old.jar --list-dirs` | ✅ `错误：Illegal char <>> at index 3: PCL>…`，退出码 1（与用户报的一字不差） |
+| 修复后（工作区 jar）：同一份配置 | ✅ 退出码 0，并识别出该目录（`PCL 当前，1 个版本`） |
+| 名称前缀指向不存在目录 | ✅ 退出码 0，该条被 `add()` 按「不是目录」丢弃，不影响其它候选 |
+| 新增 Java 回归 `mcdl/tests/mcdl/core/LauncherDirsParseTest.java` | ✅ 12 项断言全过（名称前缀 / 多个 `>` / 引号 / 裸路径 / 空值 / 非法字符） |
+| 新增 `electron/tests/scan-other-degrade.test.js` | ✅ 5/5（成功透传、失败降级、可读 message、导出仍在、`parseGameDirs` 不吃前缀） |
+| 全量测试 | **390 tests / 388 pass / 1 fail / 1 skipped**；唯一失败仍是 `game-window` 在沙箱内无法 spawn PowerShell（环境性，与 §13.3 一致） |
+
+**环境注意**：本机沙箱里 `mcdl/build/` 的 `Remove-Item` 被拒，`mcdl/build.ps1` 的清理步骤会失败；
+只改测试/文档时不需要重建 jar（工作区 jar 已验证包含 `parseFolderEntry`）。要重建就换干净输出目录。

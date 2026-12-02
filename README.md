@@ -1,6 +1,6 @@
 # MCDL Launcher
 
-> **v0.3.4 · 内测包**（Java 下载修复：镜像按实际版本 / JRE 47 MB / 断点续传 + 内置 JRE）
+> **v0.3.5 · 内测包**（壁纸沉浸模式 + 字体 / 文字色 / 虚实自定义；修复 PCL 启动文件夹导致「扫描实例」报错）
 > 当前以 **zip 免安装包**分发；更新方式是**文件覆盖**（解压新版本 → 覆盖到启动器目录），见[更新](#更新)。
 
 Windows 上的 Minecraft: Java Edition 启动器。界面为 Electron 自绘的无边框窗口（Hollow Frame），
@@ -38,7 +38,8 @@ Windows 上的 Minecraft: Java Edition 启动器。界面为 Electron 自绘的�
   令牌仅存本机，不进入渲染进程。
 - **设置** — 六个页签：游戏设置（预设 / 内存 / 窗口 / JVM 参数 / 默认版本隔离策略）、Java 管理（扫描、指定运行时、
   从 Adoptium 一键安装 JDK（默认国内镜像优先、失败回退官方）、选错或失效时一键「恢复默认」）、通用（语言 / 日志目录 / NBT 编辑器）、
-  外观（主题模式 跟随系统·浅色·深色 / 色彩模式与自定义主色 / 导出主题快照 / 自上传壁纸）、
+  外观（主题模式 跟随系统·浅色·深色 / 色彩模式与自定义主色 / 导出主题快照 / 自上传壁纸；
+  用自上传壁纸时自动进入**沉浸模式**，另可自定义**界面字体、文字颜色、文字底板虚实、壁纸清晰度**）、
   下载（版本列表源 / 下载源 / 附加内容源 / Java 下载源）、关于（版本与开源许可）。
 - **本地音乐** — 右上角圆钮：悬停展开面板（可图钉固定），支持 mp3 / flac / wav / m4a / aac / ogg / opus；
   播放列表由主进程维护（`<userData>/music-playlist.json`，上限 500 首），可拖动进度、调音量、
@@ -61,7 +62,10 @@ Windows 上的 Minecraft: Java Edition 启动器。界面为 Electron 自绘的�
 
 ### 方式一：用内测包（推荐给测试者）
 
-1. 下载 `MCDL-Launcher-0.3.4-x64.zip`
+**下载地址**：[github.com/jkoyli/mcdl-launcher/releases](https://github.com/jkoyli/mcdl-launcher/releases)
+（`MCDL-Launcher-0.3.5-x64.zip` 完整包 / `MCDL-Launcher-0.3.5-update.zip` 覆盖更新包）
+
+1. 下载 `MCDL-Launcher-0.3.5-x64.zip`
 2. 解压到任意目录（不要放进 `C:\Program Files`，避免写入受限）
 3. 双击目录里的 `MCDL Launcher.exe`
 
@@ -99,8 +103,8 @@ cd mcdl-launcher
 
 只覆盖这次改动到的程序文件，不动你的账号 / 设置 / 游戏：
 
-1. 下载 `MCDL-Launcher-0.3.4-update.zip` 并解压
-2. 进入解压出来的 `MCDL-Launcher-0.3.4-update` 文件夹，**全选**里面的所有文件和文件夹
+1. 下载 `MCDL-Launcher-0.3.5-update.zip` 并解压
+2. 进入解压出来的 `MCDL-Launcher-0.3.5-update` 文件夹，**全选**里面的所有文件和文件夹
 3. 复制到原来的启动器目录（和 `MCDL Launcher.exe` 同一层），选择「替换目标中的文件」
 4. 重新打开 `MCDL Launcher.exe`
 
@@ -110,7 +114,7 @@ cd mcdl-launcher
 
 ### 第一次安装 / 目录损坏：用完整 zip
 
-1. 下载 `MCDL-Launcher-0.3.4-x64.zip`
+1. 下载 `MCDL-Launcher-0.3.5-x64.zip`
 2. 解压到一个空目录（或直接覆盖原目录）
 3. 把里面的所有文件**复制进原来的启动器目录**，覆盖同名文件
 4. 重新打开 `MCDL Launcher.exe`

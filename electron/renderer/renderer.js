@@ -201,6 +201,159 @@
   }
   // [theme-pure-end]
 
+  // ---------------------------------------------------------
+  // 全局外观（字体 / 文字颜色 / 虚实）的纯逻辑
+  //   - 字体族白名单校验：只放行 CSS 字体族可能用到的安全字符；
+  //   - 颜色只接受 #rgb / #rrggbb；
+  //   - 百分比统一取整并夹到 0..100，坏数据回落默认值。
+  // 这一段不碰 DOM / localStorage，方便单独抽出来跑断言。
+  // ---------------------------------------------------------
+  // [appearance-pure-start]
+  var APPEARANCE_DEFAULTS = {
+    uiFont: 'system',
+    uiFontCustom: '',
+    textColor: '#e9eff8',
+    textFollowTheme: true,
+    veilAlpha: 35,
+    wallClarity: 0
+  };
+
+  var APPEARANCE_FONT_IDS = {
+    system: 1,
+    yahei: 1,
+    sourcehan: 1,
+    pingfang: 1,
+    song: 1,
+    custom: 1
+  };
+
+  var APPEARANCE_FONT_PRESETS = {
+    system: '',
+    yahei: '"Microsoft YaHei", "Segoe UI", sans-serif',
+    sourcehan: '"Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif',
+    pingfang: '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+    song: '"SimSun", "Songti SC", "STSong", serif'
+  };
+
+  /**
+   * 字体族过滤：只允许字母、数字、逗号、空格、引号、连字符、下划线，
+   * 上限 160 字符。括号 / 分号 / 花括号 / 反斜杠 / @ 全部拒绝，
+   * 因而 url(...) / expression(...) / @import 这类注入没有入口。
+   * 非法输入返回 ''，调用方回落到系统字体。
+   */
+  function appearanceNormalizeFontFamily(value) {
+    var text = String(value == null ? '' : value).trim();
+    if (!text || text.length > 160) return '';
+    if (!/^[A-Za-z0-9, "'_-]+$/.test(text)) return '';
+    if (/(url|expression|javascript|import|var)\s*\(/i.test(text)) return '';
+    if (!/[A-Za-z0-9_]/.test(text)) return '';
+    return text;
+  }
+
+  /** 只接受 #rgb / #rrggbb，非法值回落到 fallback。 */
+  function appearanceNormalizeColor(value, fallback) {
+    var safeFallback = String(fallback || APPEARANCE_DEFAULTS.textColor).toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(safeFallback)) safeFallback = APPEARANCE_DEFAULTS.textColor;
+    var text = String(value == null ? '' : value).trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(text)) return text;
+    if (/^#[0-9a-f]{3}$/.test(text)) {
+      return '#' + text.charAt(1) + text.charAt(1) +
+        text.charAt(2) + text.charAt(2) +
+        text.charAt(3) + text.charAt(3);
+    }
+    return safeFallback;
+  }
+
+  function appearanceClampPercent(value, fallback) {
+    var n = Number(value);
+    if (!isFinite(n)) n = Number(fallback);
+    if (!isFinite(n)) n = 0;
+    n = Math.round(n);
+    if (n < 0) n = 0;
+    if (n > 100) n = 100;
+    return n;
+  }
+
+  /** 旧数据没有新键时全部走默认值；非法字体族在读取时就被清掉。 */
+  function appearanceParseState(raw) {
+    var fallback = {
+      uiFont: APPEARANCE_DEFAULTS.uiFont,
+      uiFontCustom: APPEARANCE_DEFAULTS.uiFontCustom,
+      textColor: APPEARANCE_DEFAULTS.textColor,
+      textFollowTheme: APPEARANCE_DEFAULTS.textFollowTheme,
+      veilAlpha: APPEARANCE_DEFAULTS.veilAlpha,
+      wallClarity: APPEARANCE_DEFAULTS.wallClarity
+    };
+    if (!raw || typeof raw !== 'object') return fallback;
+
+    var font = String(raw.uiFont || '');
+    return {
+      uiFont: APPEARANCE_FONT_IDS[font] ? font : fallback.uiFont,
+      uiFontCustom: appearanceNormalizeFontFamily(raw.uiFontCustom),
+      textColor: appearanceNormalizeColor(raw.textColor, fallback.textColor),
+      // 只有显式 false 才关闭「跟随主题」；旧数据缺键时保持跟随。
+      textFollowTheme: raw.textFollowTheme === false ? false : true,
+      veilAlpha: appearanceClampPercent(raw.veilAlpha, fallback.veilAlpha),
+      wallClarity: appearanceClampPercent(raw.wallClarity, fallback.wallClarity)
+    };
+  }
+
+  function appearanceHexToRgb(hex) {
+    var value = appearanceNormalizeColor(hex, APPEARANCE_DEFAULTS.textColor);
+    return {
+      r: parseInt(value.slice(1, 3), 16),
+      g: parseInt(value.slice(3, 5), 16),
+      b: parseInt(value.slice(5, 7), 16)
+    };
+  }
+
+  function appearanceRgbToHex(rgb) {
+    var part = function (n) {
+      var v = Math.max(0, Math.min(255, Math.round(Number(n) || 0)));
+      var s = v.toString(16);
+      return s.length === 1 ? '0' + s : s;
+    };
+    return '#' + part(rgb.r) + part(rgb.g) + part(rgb.b);
+  }
+
+  /** 与浏览器 filter:hue-rotate 同一套 sRGB 系数。 */
+  function appearanceHueRotate(rgb, degrees) {
+    var angle = (Number(degrees) || 0) * Math.PI / 180;
+    var cos = Math.cos(angle);
+    var sin = Math.sin(angle);
+    var r = (Number(rgb.r) || 0) / 255;
+    var g = (Number(rgb.g) || 0) / 255;
+    var b = (Number(rgb.b) || 0) / 255;
+    return {
+      r: Math.round(255 * ((0.213 + 0.787 * cos - 0.213 * sin) * r +
+        (0.715 - 0.715 * cos - 0.715 * sin) * g +
+        (0.072 - 0.072 * cos + 0.928 * sin) * b)),
+      g: Math.round(255 * ((0.213 - 0.213 * cos + 0.143 * sin) * r +
+        (0.715 + 0.285 * cos + 0.140 * sin) * g +
+        (0.072 - 0.072 * cos - 0.283 * sin) * b)),
+      b: Math.round(255 * ((0.213 - 0.213 * cos - 0.787 * sin) * r +
+        (0.715 - 0.715 * cos + 0.715 * sin) * g +
+        (0.072 + 0.928 * cos + 0.072 * sin) * b))
+    };
+  }
+
+  /**
+   * 浅色主题整页是 filter: invert(1) hue-rotate(180deg)。
+   * 用户选的自定义文字色若要「看起来」仍是这个颜色，需要先做一次逆变换：
+   *   feed = 255 - H⁻¹(目标色)
+   * 这样 浏览器(H(255 - feed)) == 目标色。深色主题直接返回原色。
+   */
+  function appearanceLightTextFeed(hex) {
+    var target = appearanceHexToRgb(hex);
+    var beforeInvert = appearanceHueRotate(target, -180);
+    return appearanceRgbToHex({
+      r: 255 - beforeInvert.r,
+      g: 255 - beforeInvert.g,
+      b: 255 - beforeInvert.b
+    });
+  }
+  // [appearance-pure-end]
+
   var THEME_STORAGE_KEY = 'mcdl.theme.v1';
   var themeMedia = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   var themeState = themeReadStored() || themeParseState(null);
@@ -231,13 +384,32 @@
     }
   }
 
+  /** localStorage 的完整快照：主题三键 + 全局外观六键（同一份 mcdl.theme.v1）。 */
+  function themeStoredPayload() {
+    var payload = {
+      mode: themeState.mode,
+      colorStyle: themeState.colorStyle,
+      accent: themeState.accent
+    };
+    // appearanceState 在 IIFE 稍后才初始化；首帧 themeApply 期间不会被调用。
+    if (typeof appearanceState !== 'undefined' && appearanceState) {
+      var appearance = appearanceStoredState();
+      for (var key in appearance) {
+        if (Object.prototype.hasOwnProperty.call(appearance, key)) {
+          payload[key] = appearance[key];
+        }
+      }
+    }
+    return payload;
+  }
+
   function themeWriteStored() {
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(themeState));
+      window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(themeStoredPayload()));
     } catch (error) {
       console.warn('[theme] 写入本地主题失败：', error && error.message);
       // 主题已经即时生效了，只是留不住：在面板上直说，别让用户以为存下了。
-      setHint(themePane && themePane.status, '本地存储不可用：重启后主题不保留', 'error');
+      setHint(themePane && themePane.status, '本地存储不可用：重启后主题 / 外观不保留', 'error');
     }
   }
 
@@ -284,20 +456,32 @@
       }
     }
     themeSyncControls();
+    // 浅色反相会把自定义文字色一起翻掉，用 appearanceApply 重算喂给 CSS 的值。
+    // 首次调用时 appearanceState 还没初始化，函数内部会直接返回。
+    appearanceApply();
   }
 
-  /** 持久化：localStorage 是权威；主进程认这三个键时才额外写 settings。 */
+  /** 持久化：localStorage 是权威；主进程认这些键时才额外写 settings。 */
   function themePersist() {
     themeWriteStored();
     if (!themeMainSupportsKeys) return;
     var api = window.launcherAPI;
     if (!api || typeof api.saveSettings !== 'function') return;
-    api.saveSettings({
+    var payload = {
       themeMode: themeState.mode,
       colorStyle: themeState.colorStyle,
       accentColor: themeState.accent
-    }).catch(function (error) {
-      console.warn('[theme] settings:save 未接受主题键：', error && error.message);
+    };
+    if (typeof appearanceState !== 'undefined' && appearanceState) {
+      var appearance = appearanceStoredState();
+      for (var key in appearance) {
+        if (Object.prototype.hasOwnProperty.call(appearance, key)) {
+          payload[key] = appearance[key];
+        }
+      }
+    }
+    api.saveSettings(payload).catch(function (error) {
+      console.warn('[theme] settings:save 未接受主题 / 外观键：', error && error.message);
     });
   }
 
@@ -307,16 +491,45 @@
    */
   function themeAdoptPreferences(prefs) {
     if (!prefs || typeof prefs !== 'object') return;
-    var hasKeys = Object.prototype.hasOwnProperty.call(prefs, 'themeMode') ||
+
+    var hasThemeKeys = Object.prototype.hasOwnProperty.call(prefs, 'themeMode') ||
       Object.prototype.hasOwnProperty.call(prefs, 'colorStyle') ||
       Object.prototype.hasOwnProperty.call(prefs, 'accentColor');
-    themeMainSupportsKeys = hasKeys;
-    if (!hasKeys) return;
-    themeState = themeParseState({
-      mode: prefs.themeMode,
-      colorStyle: prefs.colorStyle,
-      accent: prefs.accentColor
-    });
+
+    // 外观键同样纳入「主进程白名单是否已经支持」的探测。
+    var appearanceKeys = ['uiFont', 'uiFontCustom', 'textColor', 'textFollowTheme',
+      'veilAlpha', 'wallClarity'];
+    var hasAppearanceKeys = false;
+    for (var i = 0; i < appearanceKeys.length; i += 1) {
+      if (Object.prototype.hasOwnProperty.call(prefs, appearanceKeys[i])) {
+        hasAppearanceKeys = true;
+        break;
+      }
+    }
+
+    themeMainSupportsKeys = hasThemeKeys || hasAppearanceKeys;
+    if (!themeMainSupportsKeys) return;
+
+    if (hasThemeKeys) {
+      themeState = themeParseState({
+        mode: prefs.themeMode,
+        colorStyle: prefs.colorStyle,
+        accent: prefs.accentColor
+      });
+    }
+
+    if (hasAppearanceKeys && typeof appearanceState !== 'undefined' && appearanceState) {
+      // 只覆盖主进程实际给出的键，其余保留本地值，避免半套白名单把设置清空。
+      var next = appearanceStoredState();
+      for (var j = 0; j < appearanceKeys.length; j += 1) {
+        if (Object.prototype.hasOwnProperty.call(prefs, appearanceKeys[j])) {
+          next[appearanceKeys[j]] = prefs[appearanceKeys[j]];
+        }
+      }
+      appearanceState = appearanceParseState(next);
+      appearanceSyncControls();
+    }
+
     themeApply();
     themeWriteStored();
   }
@@ -458,6 +671,248 @@
   // 立即套用：同步脚本在首帧前执行，主题在这里就位，不会闪。
   themeApply();
   themeBindControls();
+
+  // ---------------------------------------------------------
+  // 全局外观：字体 / 文字颜色 / 虚实
+  //   与主题共用 localStorage mcdl.theme.v1；主进程白名单支持时再额外保存。
+  //   这里在 IIFE 开头同步 apply，首帧前就写好 --ui-font / --ui-text /
+  //   --veil-alpha / --wall-media-blur，不会出现字体或颜色跳变。
+  // ---------------------------------------------------------
+  var appearanceState = appearanceReadStored() || appearanceParseState(null);
+
+  var appearancePane = {
+    font: document.getElementById('settingsUiFont'),
+    fontCustom: document.getElementById('settingsUiFontCustom'),
+    textColor: document.getElementById('settingsTextColor'),
+    textFollow: document.getElementById('settingsTextFollow'),
+    veil: document.getElementById('settingsVeilAlpha'),
+    veilValue: document.getElementById('settingsVeilAlphaValue'),
+    clarity: document.getElementById('settingsWallClarity'),
+    clarityValue: document.getElementById('settingsWallClarityValue'),
+    reset: document.getElementById('settingsAppearanceReset'),
+    status: document.getElementById('settingsAppearanceStatus')
+  };
+
+  function appearanceReadStored() {
+    try {
+      var raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (!raw) return null;
+      return appearanceParseState(JSON.parse(raw));
+    } catch (error) {
+      console.warn('[appearance] 读取本地外观设置失败：', error && error.message);
+      return null;
+    }
+  }
+
+  /** 写入 localStorage / 主进程前的干净结构（自定义字体族在这里再过滤一次）。 */
+  function appearanceStoredState() {
+    var font = APPEARANCE_FONT_IDS[appearanceState.uiFont] ? appearanceState.uiFont : 'system';
+    return {
+      uiFont: font,
+      uiFontCustom: appearanceNormalizeFontFamily(appearanceState.uiFontCustom),
+      textColor: appearanceNormalizeColor(appearanceState.textColor, APPEARANCE_DEFAULTS.textColor),
+      textFollowTheme: appearanceState.textFollowTheme !== false,
+      veilAlpha: appearanceClampPercent(appearanceState.veilAlpha, APPEARANCE_DEFAULTS.veilAlpha),
+      wallClarity: appearanceClampPercent(appearanceState.wallClarity, APPEARANCE_DEFAULTS.wallClarity)
+    };
+  }
+
+  function appearanceFontStack() {
+    if (appearanceState.uiFont === 'custom') {
+      return appearanceNormalizeFontFamily(appearanceState.uiFontCustom);
+    }
+    return APPEARANCE_FONT_PRESETS[appearanceState.uiFont] || '';
+  }
+
+  function appearanceApply() {
+    if (!appearanceState) return;
+    var root = document.documentElement;
+    if (!root) return;
+
+    var font = appearanceFontStack();
+    // 空字符串 = 交回 :root 的默认字体栈（跟随系统）。
+    if (font) root.style.setProperty('--ui-font', font);
+    else root.style.removeProperty('--ui-font');
+
+    var customText = appearanceState.textFollowTheme === false;
+    if (customText) {
+      var color = appearanceState.textColor;
+      // 浅色主题整页反相：先逆变换，屏幕上才会呈现用户选的颜色。
+      if (themeResolved === 'light') color = appearanceLightTextFeed(color);
+      root.style.setProperty('--ui-text', color);
+    } else {
+      root.style.removeProperty('--ui-text');   // 回落到 :root 的 var(--ink)
+    }
+
+    root.style.setProperty('--veil-alpha',
+      (appearanceState.veilAlpha / 100).toFixed(3));
+    // 0..100 → 0..24px；只作用于壁纸图片，视频不会拿到这个变量。
+    root.style.setProperty('--wall-media-blur',
+      (appearanceState.wallClarity * 24 / 100).toFixed(2) + 'px');
+
+    document.body.classList.toggle('has-custom-text', customText);
+  }
+
+  function appearanceSyncControls() {
+    if (!appearancePane) return;
+    if (appearancePane.font) appearancePane.font.value = appearanceState.uiFont;
+    if (appearancePane.fontCustom &&
+        document.activeElement !== appearancePane.fontCustom) {
+      appearancePane.fontCustom.value = appearanceState.uiFontCustom;
+    }
+    if (appearancePane.fontCustom) {
+      appearancePane.fontCustom.classList.toggle('is-invalid',
+        Boolean(appearanceState.uiFontCustom) &&
+        !appearanceNormalizeFontFamily(appearanceState.uiFontCustom));
+    }
+    if (appearancePane.textColor) {
+      appearancePane.textColor.value = appearanceState.textColor;
+      appearancePane.textColor.disabled = appearanceState.textFollowTheme !== false;
+    }
+    if (appearancePane.textFollow) {
+      appearancePane.textFollow.checked = appearanceState.textFollowTheme !== false;
+    }
+    var colorLine = appearancePane.textColor && appearancePane.textColor.closest
+      ? appearancePane.textColor.closest('.settings-line')
+      : null;
+    if (colorLine) {
+      colorLine.classList.toggle('is-disabled', appearanceState.textFollowTheme !== false);
+    }
+    if (appearancePane.veil) appearancePane.veil.value = String(appearanceState.veilAlpha);
+    if (appearancePane.veilValue) appearancePane.veilValue.textContent = String(appearanceState.veilAlpha);
+    if (appearancePane.clarity) appearancePane.clarity.value = String(appearanceState.wallClarity);
+    if (appearancePane.clarityValue) appearancePane.clarityValue.textContent = String(appearanceState.wallClarity);
+  }
+
+  function appearanceStatus(text, tone) {
+    setHint(appearancePane && appearancePane.status, text || '—', tone);
+  }
+
+  /** 外观与主题共用一份持久化：localStorage 权威，主进程支持时同步。 */
+  function appearancePersist() {
+    themePersist();
+  }
+
+  function appearanceBindControls() {
+    if (appearancePane.font) {
+      appearancePane.font.addEventListener('change', function () {
+        var value = appearancePane.font.value;
+        appearanceState.uiFont = APPEARANCE_FONT_IDS[value] ? value : 'system';
+        appearanceApply();
+        appearancePersist();
+        appearanceStatus('已应用字体', 'ok');
+      });
+    }
+
+    if (appearancePane.fontCustom) {
+      // input 只预览；change（失焦 / 回车）才写盘。
+      appearancePane.fontCustom.addEventListener('input', function () {
+        var raw = appearancePane.fontCustom.value.slice(0, 160);
+        appearanceState.uiFontCustom = raw;
+        if (raw.trim()) appearanceState.uiFont = 'custom';
+        if (appearancePane.font) appearancePane.font.value = appearanceState.uiFont;
+        appearancePane.fontCustom.classList.toggle('is-invalid',
+          Boolean(raw.trim()) && !appearanceNormalizeFontFamily(raw));
+        appearanceApply();
+      });
+      appearancePane.fontCustom.addEventListener('change', function () {
+        var raw = appearancePane.fontCustom.value.slice(0, 160);
+        var clean = appearanceNormalizeFontFamily(raw);
+        if (raw.trim() && !clean) {
+          appearanceState.uiFontCustom = '';
+          appearanceState.uiFont = 'system';
+          if (appearancePane.font) appearancePane.font.value = 'system';
+          appearancePane.fontCustom.classList.add('is-invalid');
+          appearanceApply();
+          appearanceStatus('字体族含不允许字符，已回落到系统字体', 'error');
+          return;
+        }
+        appearanceState.uiFontCustom = clean;
+        if (appearancePane.fontCustom.value !== clean) appearancePane.fontCustom.value = clean;
+        appearancePane.fontCustom.classList.remove('is-invalid');
+        appearanceApply();
+        appearancePersist();
+        appearanceStatus('已保存自定义字体族', 'ok');
+      });
+    }
+
+    if (appearancePane.textColor) {
+      appearancePane.textColor.addEventListener('input', function () {
+        appearanceState.textColor = appearanceNormalizeColor(
+          appearancePane.textColor.value, APPEARANCE_DEFAULTS.textColor);
+        appearanceState.textFollowTheme = false;
+        if (appearancePane.textFollow) appearancePane.textFollow.checked = false;
+        appearanceApply();
+      });
+      appearancePane.textColor.addEventListener('change', function () {
+        appearanceState.textColor = appearanceNormalizeColor(
+          appearancePane.textColor.value, APPEARANCE_DEFAULTS.textColor);
+        appearanceState.textFollowTheme = false;
+        appearanceApply();
+        appearancePersist();
+        appearanceStatus('已应用自定义文字颜色', 'ok');
+      });
+    }
+
+    if (appearancePane.textFollow) {
+      appearancePane.textFollow.addEventListener('change', function () {
+        appearanceState.textFollowTheme = Boolean(appearancePane.textFollow.checked);
+        appearanceSyncControls();
+        appearanceApply();
+        appearancePersist();
+        appearanceStatus(appearanceState.textFollowTheme ? '文字颜色跟随主题' : '使用自定义文字颜色', 'ok');
+      });
+    }
+
+    if (appearancePane.veil) {
+      appearancePane.veil.addEventListener('input', function () {
+        appearanceState.veilAlpha = appearanceClampPercent(
+          appearancePane.veil.value, APPEARANCE_DEFAULTS.veilAlpha);
+        if (appearancePane.veilValue) {
+          appearancePane.veilValue.textContent = String(appearanceState.veilAlpha);
+        }
+        appearanceApply();
+      });
+      appearancePane.veil.addEventListener('change', function () {
+        appearanceState.veilAlpha = appearanceClampPercent(
+          appearancePane.veil.value, APPEARANCE_DEFAULTS.veilAlpha);
+        appearanceApply();
+        appearancePersist();
+      });
+    }
+
+    if (appearancePane.clarity) {
+      appearancePane.clarity.addEventListener('input', function () {
+        appearanceState.wallClarity = appearanceClampPercent(
+          appearancePane.clarity.value, APPEARANCE_DEFAULTS.wallClarity);
+        if (appearancePane.clarityValue) {
+          appearancePane.clarityValue.textContent = String(appearanceState.wallClarity);
+        }
+        appearanceApply();
+      });
+      appearancePane.clarity.addEventListener('change', function () {
+        appearanceState.wallClarity = appearanceClampPercent(
+          appearancePane.clarity.value, APPEARANCE_DEFAULTS.wallClarity);
+        appearanceApply();
+        appearancePersist();
+      });
+    }
+
+    if (appearancePane.reset) {
+      appearancePane.reset.addEventListener('click', function () {
+        appearanceState = appearanceParseState(null);
+        appearanceApply();
+        appearanceSyncControls();
+        appearancePersist();
+        appearanceStatus('已恢复默认字体 / 文字色 / 虚实', 'ok');
+      });
+    }
+  }
+
+  // 与主题一样在首帧前同步生效。
+  appearanceApply();
+  appearanceSyncControls();
+  appearanceBindControls();
 
   var cta = document.getElementById('cta');
   var ctaBox = document.getElementById('ctaBox');
@@ -1464,6 +1919,17 @@
           } else {
             scanInstancesStatus.textContent = '没有发现其他启动器位置';
           }
+        }
+
+        // 其他启动器的配置格式怪（例如 PCL 的「启动文件夹」写成 名称>路径）会让 mcdl 的
+        // --list-dirs 失败。主进程已降级成「用缓存目录继续扫」，这里只把原因说清楚，
+        // 不再整页报「扫描失败」。
+        if (snapshot.scanWarning && scanInstancesStatus) {
+          scanInstancesStatus.textContent = '其他启动器目录识别失败：' +
+            (snapshot.scanWarning.message || '未知原因') +
+            (cached > 0
+              ? '（已改用缓存里的 ' + cached + ' 个目录）'
+              : '（可用「添加游戏文件夹」手动添加）');
         }
       })
       .catch(function (error) {
@@ -5564,6 +6030,10 @@
     }
     if (wallLayer) wallLayer.hidden = true;
     document.body.classList.remove('has-wallpaper');
+    // 沉浸模式与壁纸图层同生共死：任何 teardown 都必须把两个标记一起摘掉，
+    // 否则切回默认样式 / 文件丢失后会残留无边框无底板的样式。
+    document.body.classList.remove('is-immersive');
+    document.body.classList.remove('is-immersive-video');
   }
 
   function wallFail(reason) {
@@ -5773,6 +6243,11 @@
     var lite = item.kind === 'video' && (software || motionOff);
     wallLayer.hidden = false;
     document.body.classList.add('has-wallpaper');
+    // 自定义壁纸真正挂载成功后才进入沉浸：图片和视频都算。
+    // 视频同样应该露出干净壁纸，只是 CSS 的清晰度规则只命中 img，
+    // 因此视频不参与 --wall-media-blur。
+    document.body.classList.add('is-immersive');
+    document.body.classList.toggle('is-immersive-video', item.kind === 'video');
     wallLayer.classList.toggle('is-video', item.kind === 'video');
     wallLayer.classList.toggle('is-lite', lite);
 

@@ -9,6 +9,7 @@
 - 加载器安装拆成三条路径：Fabric / Quilt 直接写 meta 的 profile JSON 并补库；Forge 1.12+ 与 NeoForge 走官方安装器的 `--installClient` 静默安装（自动补 `launcher_profiles.json`）；Forge 1.7.10 一类老安装器读安装器 zip 里的 `install_profile.json`，释放内嵌 universal jar 并写出 `versionInfo`。
 - NeoForge 版本号按 HMCL 的规则反推 MC 版本（`21.1.9` → 1.21.1、`21.0.167` → 1.21、`20.4.x` → 1.20.4、`26.x` 年号方案），1.20.1 仍走 `net.neoforged:forge` 的 47.1.x。
 - `Http` 增加 `getRawText`：maven 的 `maven-metadata.xml` 是 XML，不再被「返回的是 HTML 而不是 JSON」误判。
+- 修复 `--list-dirs` 在 PCL 配过「启动文件夹」时整体失败：PCL2 把启动文件夹序列化成 `名称>路径|名称2>路径2`，旧实现把整条直接交给 `Paths.get()`，`>` 在 Windows 上是非法路径字符 → `InvalidPathException`（`错误：Illegal char <>> at index 3: PCL>D:\…`）→ 退出码 1，启动器「扫描实例」整页报错，连 HMCL 的目录都扫不到。现在 `LauncherDirs.parseFolderEntry()` 剥掉「名称>」前缀（有多个 `>` 取最后一段）与首尾引号，`Paths.get` 包在 `try/catch` 里，**单条坏配置只跳过这一条**；HMCL 的 `user-game-directories.json` 也改成逐条容错（原来一条坏路径会丢掉它后面的全部条目）。回归：`tests/mcdl/core/LauncherDirsParseTest.java`、`electron/tests/scan-other-degrade.test.js`。
 
 ## 1.0.7
 
